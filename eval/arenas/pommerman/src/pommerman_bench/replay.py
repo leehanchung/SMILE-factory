@@ -531,10 +531,10 @@ kbd {
       <div class="board-toolbar">
         <div class="seg-group" id="perspectiveBar">
           <button class="seg-btn active" data-view="god">God View</button>
-          <button class="seg-btn" data-view="0">Seat 0</button>
-          <button class="seg-btn" data-view="1">Seat 1</button>
-          <button class="seg-btn" data-view="2">Seat 2</button>
-          <button class="seg-btn" data-view="3">Seat 3</button>
+          <button class="seg-btn" data-view="0">P1</button>
+          <button class="seg-btn" data-view="1">P2</button>
+          <button class="seg-btn" data-view="2">P3</button>
+          <button class="seg-btn" data-view="3">P4</button>
         </div>
         <div class="toggles">
           <label><input type="checkbox" id="toggleDanger" checked> Danger Blast</label>
@@ -650,7 +650,7 @@ __SUPER_BOMBERMAN_GFX__
       const tid = (winners.includes(0) || winners.includes(2)) ? 0 : 1;
       winText = `Team ${tid} Wins (Seats ${winners.join(", ")})`;
     } else {
-      winText = `Winner: Seat ${winners.join(", ")} (${DATA.seats[winners[0]] || ""})`;
+      winText = `Winner: ${winners.map(w => "P" + (w + 1)).join(", ")} (${DATA.seats[winners[0]] || ""})`;
     }
   }
   $("outcomeBadges").innerHTML = `<span class="badge win">${esc(winText)}</span>`;
@@ -662,7 +662,7 @@ __SUPER_BOMBERMAN_GFX__
     const html = [];
     (DATA.death_markers || []).forEach(dm => {
       const pct = (dm.frame / (N - 1)) * 100;
-      html.push(`<div class="t-marker death" style="left:${pct}%" title="Step ${dm.frame}: Seat ${dm.agent_id} died (${esc(dm.cause)})" data-frame="${dm.frame}"></div>`);
+      html.push(`<div class="t-marker death" style="left:${pct}%" title="Step ${dm.frame}: P${dm.agent_id + 1} died (${esc(dm.cause)})" data-frame="${dm.frame}"></div>`);
     });
     (DATA.timeout_markers || []).forEach(tf => {
       const pct = (tf / (N - 1)) * 100;
@@ -725,7 +725,7 @@ __SUPER_BOMBERMAN_GFX__
         <div class="seat-card ${i === selectedSeat ? "selected" : ""} ${a.alive ? "" : "dead"}" data-seat="${i}">
           <div class="seat-head">
             <span class="seat-dot" style="background:${SEAT_COLORS[i]}"></span>
-            <span class="seat-name">S${i} (${teamLabel}): ${esc(spec)}</span>
+            <span class="seat-name">P${i + 1} (${teamLabel}): ${esc(spec)}</span>
           </div>
           <div class="seat-stats">
             <span>pos=(${a.r},${a.c})</span>
@@ -760,7 +760,7 @@ __SUPER_BOMBERMAN_GFX__
       const m = DATA.metrics || {};
       const rows = (m.per_seat || []).map(s => `
         <tr>
-          <td><span class="seat-dot" style="display:inline-block;vertical-align:middle;background:${SEAT_COLORS[s.seat_id]}"></span> S${s.seat_id} ${esc(s.spec)}</td>
+          <td><span class="seat-dot" style="display:inline-block;vertical-align:middle;background:${SEAT_COLORS[s.seat_id]}"></span> P${s.seat_id + 1} ${esc(s.spec)}</td>
           <td>${s.win}/${s.draw}/${s.loss}</td>
           <td>${s.self_kills}/${s.deaths} (${(s.self_kill_rate*100).toFixed(0)}%)</td>
           <td>${(s.danger_cell_occupancy*100).toFixed(1)}%</td>
@@ -771,7 +771,7 @@ __SUPER_BOMBERMAN_GFX__
       `).join("");
       const causeRows = (m.per_seat || []).map(s => {
         const dc = s.death_causes || {};
-        return `<tr><td>S${s.seat_id}</td><td>${dc.self_bomb||0}</td><td>${dc.teammate_bomb||0}</td><td>${dc.enemy_bomb||0}</td><td>${dc.walked_into_flame||0}</td></tr>`;
+        return `<tr><td>P${s.seat_id + 1}</td><td>${dc.self_bomb||0}</td><td>${dc.teammate_bomb||0}</td><td>${dc.enemy_bomb||0}</td><td>${dc.walked_into_flame||0}</td></tr>`;
       }).join("");
       el.innerHTML = `
         <div class="trace-section">
@@ -795,7 +795,7 @@ __SUPER_BOMBERMAN_GFX__
     if (activeTab === "acp") {
       const acp = (DATA.benchflow_acp || {})[skey] || [];
       if (!acp.length) {
-        el.innerHTML = `<div class="trace-section"><pre class="code">No BenchFlow ACP trajectory recorded for Seat ${selectedSeat} (${esc(seatSpec)}).</pre></div>`;
+        el.innerHTML = `<div class="trace-section"><pre class="code">No BenchFlow ACP trajectory recorded for P${selectedSeat + 1} (${esc(seatSpec)}).</pre></div>`;
         return;
       }
       el.innerHTML = acp.map((ev, idx) => {
@@ -837,7 +837,7 @@ __SUPER_BOMBERMAN_GFX__
 
     // Default tab: "step"
     if (curFrame === 0) {
-      el.innerHTML = `<pre class="code">Initial board state (Step 0). Advance to Step 1+ to inspect Seat ${selectedSeat} (${esc(seatSpec)}) decisions and model traces.</pre>`;
+      el.innerHTML = `<pre class="code">Initial board state (Step 0). Advance to Step 1+ to inspect P${selectedSeat + 1} (${esc(seatSpec)}) decisions and model traces.</pre>`;
       return;
     }
     const traceKey = String(curFrame - 1);
@@ -850,7 +850,7 @@ __SUPER_BOMBERMAN_GFX__
     const parts = [];
 
     parts.push(`<div class="trace-section">
-      <div class="trace-label">Seat ${selectedSeat} (${esc(seatSpec)}) &mdash; Action for Step ${curFrame}</div>
+      <div class="trace-label">P${selectedSeat + 1} (${esc(seatSpec)}) &mdash; Action for Step ${curFrame}</div>
       <pre class="code">Action: ${esc(actName)} (${actCode}) | Latency: ${lat.toFixed(2)} ms | Danger: ${dng} | Timeout: ${tout}${
         rec && (rec.prompt_tokens || rec.completion_tokens)
           ? `\nTokens: prompt=${rec.prompt_tokens} completion=${rec.completion_tokens} thinking=${rec.thinking_tokens||0} | Cost: $${(rec.cost_usd||0).toFixed(6)}`
@@ -871,7 +871,7 @@ __SUPER_BOMBERMAN_GFX__
       parts.push(`<div class="trace-section"><div class="trace-label">Retry History (${rec.retries.length})</div><pre class="code err">${esc(JSON.stringify(rec.retries, null, 2))}</pre></div>`);
     }
     if (rec && (rec.prompt || rec.obs_ascii)) {
-      parts.push(`<details class="trace-section"><summary class="trace-label" style="cursor:pointer">Prompt / Observation Sent to Seat ${selectedSeat}</summary><pre class="code" style="margin-top:4px">${esc(rec.prompt || rec.obs_ascii)}</pre></details>`);
+      parts.push(`<details class="trace-section"><summary class="trace-label" style="cursor:pointer">Prompt / Observation Sent to P${selectedSeat + 1}</summary><pre class="code" style="margin-top:4px">${esc(rec.prompt || rec.obs_ascii)}</pre></details>`);
     }
     el.innerHTML = parts.join("");
   }
@@ -885,7 +885,7 @@ __SUPER_BOMBERMAN_GFX__
     const eb = $("eventBanner");
     if (frame.deaths && frame.deaths.length) {
       eb.innerHTML = `<div class="event-banner">${frame.deaths.map(d =>
-        `Elimination at step ${frame.step}: <b>Seat ${d.agent_id}</b> (${esc(DATA.seats[d.agent_id]||"")}) &mdash; cause: <code>${esc(d.cause)}</code>`
+        `Elimination at step ${frame.step}: <b>P${d.agent_id + 1}</b> (${esc(DATA.seats[d.agent_id]||"")}) &mdash; cause: <code>${esc(d.cause)}</code>`
       ).join("<br>")}</div>`;
     } else {
       eb.innerHTML = "";

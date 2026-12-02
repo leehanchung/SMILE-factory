@@ -1566,10 +1566,10 @@ pre.trace-pre {
         <div class="field">
           <label for="cfg-human-seat">Your Seat</label>
           <select id="cfg-human-seat">
-            <option value="0">Seat 0 (Top-Left, Blue)</option>
-            <option value="1">Seat 1 (Top-Right, Red)</option>
-            <option value="2">Seat 2 (Bot-Right, Green)</option>
-            <option value="3">Seat 3 (Bot-Left, Gold)</option>
+            <option value="0">P1 (Top-Left, Blue)</option>
+            <option value="1">P2 (Top-Right, Red)</option>
+            <option value="2">P3 (Bot-Right, Green)</option>
+            <option value="3">P4 (Bot-Left, Gold)</option>
             <option value="none">None (Spectate Only)</option>
           </select>
         </div>
@@ -1581,19 +1581,19 @@ pre.trace-pre {
 
       <div style="margin:8px 0 6px;font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase;">Seat Roster</div>
       <div class="seat-select-row">
-        <span class="seat-chip"><span class="dot" style="background:var(--s0)"></span>S0</span>
+        <span class="seat-chip"><span class="dot" style="background:var(--s0)"></span>P1</span>
         <select id="seat-0"><option value="human">Human (You)</option><option value="simple">SimpleAgent</option><option value="random">RandomAgent</option><option value="stop">Stop (Idle)</option></select>
       </div>
       <div class="seat-select-row">
-        <span class="seat-chip"><span class="dot" style="background:var(--s1)"></span>S1</span>
+        <span class="seat-chip"><span class="dot" style="background:var(--s1)"></span>P2</span>
         <select id="seat-1"><option value="simple" selected>SimpleAgent</option><option value="random">RandomAgent</option><option value="stop">Stop (Idle)</option><option value="human">Human (You)</option></select>
       </div>
       <div class="seat-select-row">
-        <span class="seat-chip"><span class="dot" style="background:var(--s2)"></span>S2</span>
+        <span class="seat-chip"><span class="dot" style="background:var(--s2)"></span>P3</span>
         <select id="seat-2"><option value="simple" selected>SimpleAgent</option><option value="random">RandomAgent</option><option value="stop">Stop (Idle)</option><option value="human">Human (You)</option></select>
       </div>
       <div class="seat-select-row">
-        <span class="seat-chip"><span class="dot" style="background:var(--s3)"></span>S3</span>
+        <span class="seat-chip"><span class="dot" style="background:var(--s3)"></span>P4</span>
         <select id="seat-3"><option value="simple" selected>SimpleAgent</option><option value="random">RandomAgent</option><option value="stop">Stop (Idle)</option><option value="human">Human (You)</option></select>
       </div>
 
@@ -1685,7 +1685,7 @@ pre.trace-pre {
       </div>
 
       <div class="inspector-bar" id="inspector-bar">
-        <span>Hover any tile on the 11×11 board for live cell, bomb fuse, hidden item &amp; blast-ETA inspection.</span>
+        <span id="hover-info">Hover any tile on the 11×11 board for live cell, bomb fuse, hidden item &amp; blast-ETA inspection.</span>
         <span class="mono" id="pos-lbl">Step 0 / 0</span>
       </div>
 
@@ -1709,10 +1709,10 @@ pre.trace-pre {
         <label>POV:
           <select id="pov-sel" style="padding:2px 6px;font-size:11.5px;">
             <option value="god">God View (Full)</option>
-            <option value="0">Seat 0 (9×9 Fog)</option>
-            <option value="1">Seat 1 (9×9 Fog)</option>
-            <option value="2">Seat 2 (9×9 Fog)</option>
-            <option value="3">Seat 3 (9×9 Fog)</option>
+            <option value="0">P1 (9×9 Fog)</option>
+            <option value="1">P2 (9×9 Fog)</option>
+            <option value="2">P3 (9×9 Fog)</option>
+            <option value="3">P4 (9×9 Fog)</option>
           </select>
         </label>
         <label><input type="checkbox" id="chk-danger" checked> Blast Projection</label>
@@ -1753,7 +1753,7 @@ pre.trace-pre {
     <div class="card">
       <div class="card-title">
         <span>Agents (click to inspect / focus)</span>
-        <span id="team-badge" style="font-size:10.5px;color:var(--accent);">Team 0: S0+S2 · Team 1: S1+S3</span>
+        <span id="team-badge" style="font-size:10.5px;color:var(--accent);">Team 1: P1+P3 · Team 2: P2+P4</span>
       </div>
       <div class="agent-grid" id="agent-grid"></div>
     </div>
@@ -1772,10 +1772,10 @@ pre.trace-pre {
         <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
           <span style="font-size:11px;color:var(--muted);">Inspect seat:</span>
           <select id="trace-seat" style="padding:2px 7px;font-size:11.5px;">
-            <option value="0">Seat 0</option>
-            <option value="1">Seat 1</option>
-            <option value="2">Seat 2</option>
-            <option value="3">Seat 3</option>
+            <option value="0">P1</option>
+            <option value="1">P2</option>
+            <option value="2">P3</option>
+            <option value="3">P4</option>
           </select>
         </div>
         <pre class="trace-pre" id="trace-view">(Load a saved LLM/BenchFlow replay or finish a match to inspect agent traces.)</pre>
@@ -1834,6 +1834,14 @@ __SUPER_BOMBERMAN_GFX__
     t._tid = setTimeout(() => t.classList.remove('show'), 2600);
   }
 
+  // Surface UI errors instead of silently leaving half-updated panels on screen.
+  function reportUiError(where, err) {
+    console.error(`[pommerman-web] ${where}:`, err);
+    try { showToast(`UI error in ${where}: ${err && err.message ? err.message : err}`); } catch (_) {}
+  }
+  window.addEventListener('error', e => reportUiError('page', e.error || e.message));
+  window.addEventListener('unhandledrejection', e => reportUiError('async', e.reason));
+
   async function apiGet(url) {
     const r = await fetch(url);
     return await r.json();
@@ -1889,6 +1897,9 @@ __SUPER_BOMBERMAN_GFX__
 
   function applyLiveSnapshot(snap) {
     liveSnap = snap;
+    // A live step that was in flight when the user switched to Saved Replays must
+    // not repaint the screen with live data.
+    if (appMode === 'replay') return;
     if (snap && snap.frame) {
       frameCache.set(snap.frame.k, snap.frame);
       updateFacingFromFrame(snap.frame);
@@ -2125,7 +2136,7 @@ __SUPER_BOMBERMAN_GFX__
     `;
     const mRows = (sb.matches || []).map(m => {
       const out = m.outcome || {};
-      const seatsTxt = (m.seats || []).map((s, i) => `S${i}: ${s}`).join(' · ');
+      const seatsTxt = (m.seats || []).map((s, i) => `P${i + 1}: ${s}`).join(' · ');
       const steps = out.total_steps || out.steps || '?';
       const archName = (m.archive_rel || '').split('/').pop();
       return `
@@ -2181,9 +2192,13 @@ __SUPER_BOMBERMAN_GFX__
         item.classList.add('active');
         const loaded = await apiGet(`/api/replay?id=${item.dataset.rid}`);
         if (loaded.ok && loaded.replay) {
+          stopAllTimers();
           replayData = loaded.replay;
           viewFrameIdx = 0;
+          isFollowingLive = false;
           lastDir = [2, 2, 1, 1];
+          if (appMode !== 'replay') setAppMode('replay');
+          $('gameover-banner').classList.remove('show');
           syncHeaderAndUI();
           showToast(`Loaded replay: ${replayData.match_id}`);
         } else {
@@ -2198,6 +2213,14 @@ __SUPER_BOMBERMAN_GFX__
   }
 
   function syncHeaderAndUI() {
+    try {
+      syncHeaderAndUIUnsafe();
+    } catch (err) {
+      reportUiError('syncHeaderAndUI', err);
+    }
+  }
+
+  function syncHeaderAndUIUnsafe() {
     const frame = activeFrame();
     const cfg = activeConfig();
     const seats = activeSeats();
@@ -2205,7 +2228,7 @@ __SUPER_BOMBERMAN_GFX__
 
     $('pill-mode').textContent = String(cfg.mode || 'team').toUpperCase();
     $('pill-seed').textContent = `seed ${appMode === 'replay' && replayData ? replayData.seed : (liveSnap ? liveSnap.seed : 0)}`;
-    $('team-badge').textContent = cfg.mode === 'ffa' ? 'Free-For-All (Every seat solo)' : 'Team 0: S0+S2 · Team 1: S1+S3';
+    $('team-badge').textContent = cfg.mode === 'ffa' ? 'Free-For-All (Every seat solo)' : 'Team 1: P1+P3 · Team 2: P2+P4';
     $('match-id-lbl').textContent = appMode === 'replay' && replayData ? replayData.match_id : (liveSnap ? liveSnap.match_id : '');
     $('radio-box').classList.toggle('show', appMode === 'play' && cfg.mode === 'team_radio');
 
@@ -2242,7 +2265,7 @@ __SUPER_BOMBERMAN_GFX__
         const humanPlayed = liveSnap.human_seat !== null;
         $('go-title').textContent = humanPlayed
           ? (humanWon ? '🏆 Victory! You Won!' : '💥 Defeat — Better Luck Next Round')
-          : `🏆 Winner: Seat ${outcome.winners.join(' & ')}`;
+          : `🏆 Winner: ${outcome.winners.map(w => 'P' + (w + 1)).join(' & ')}`;
       }
       $('go-sub').textContent = `Finished in ${outcome.steps} steps · Winners: [${outcome.winners.join(', ')}]`;
     } else {
@@ -2277,11 +2300,17 @@ __SUPER_BOMBERMAN_GFX__
     $('kpi-bombs').textContent = st.bombs;
     $('kpi-pups').textContent = st.powerups;
 
-    renderSparkline();
-    renderAgentCards(frame, seats, cfg);
-    renderFeed();
-    renderTracePanels(frame);
-    updateHoverBar();
+    // Render each panel independently so one failing panel cannot leave the others stale.
+    const panels = [
+      ['sparkline', () => renderSparkline()],
+      ['agent cards', () => renderAgentCards(frame, seats, cfg)],
+      ['combat feed', () => renderFeed()],
+      ['trace panels', () => renderTracePanels(frame)],
+      ['hover bar', () => updateHoverBar()],
+    ];
+    for (const [name, fn] of panels) {
+      try { fn(); } catch (err) { reportUiError(name, err); }
+    }
   }
 
   function renderAgentCards(frame, seats, cfg) {
@@ -2306,7 +2335,7 @@ __SUPER_BOMBERMAN_GFX__
              data-sid="${id}" style="border-left-color:${SEAT_COLORS[id]}">
           <div class="acard-head">
             <div class="acard-name">
-              <span style="color:${SEAT_COLORS[id]}">S${id}</span>
+              <span style="color:${SEAT_COLORS[id]}">P${id + 1}</span>
               ${isHuman ? '👤 YOU' : esc(seats[id] || 'bot')}
               <span style="font-size:10px;color:var(--muted);">(${teamTxt})</span>
             </div>
@@ -2397,7 +2426,7 @@ __SUPER_BOMBERMAN_GFX__
     let events = [];
     if (appMode === 'replay' && replayData) {
       for (const dm of replayData.death_markers || []) {
-        events.push({ step: dm.frame, kind: 'death', text: `Seat ${dm.agent_id} eliminated (${dm.cause})` });
+        events.push({ step: dm.frame, kind: 'death', text: `P${dm.agent_id + 1} eliminated (${dm.cause})` });
       }
       for (const tm of replayData.timeout_markers || []) {
         events.push({ step: tm, kind: 'blast', text: `Timeout occurred on frame ${tm}` });
@@ -2429,11 +2458,11 @@ __SUPER_BOMBERMAN_GFX__
       const rec = seatTraces[String(Math.max(0, frame.k - 1))] || seatTraces[String(frame.k)];
       $('trace-view').textContent = rec
         ? JSON.stringify(rec, null, 2)
-        : `(No per-step LLM/agent trace recorded for Seat ${sid} at frame ${frame.k}.)`;
+        : `(No per-step LLM/agent trace recorded for P${+sid + 1} at frame ${frame.k}.)`;
       const acp = (replayData.benchflow_acp || {})[sid];
       $('acp-view').textContent = acp && acp.length
         ? JSON.stringify(acp, null, 2)
-        : `(No BenchFlow ACP trajectory for Seat ${sid}.)`;
+        : `(No BenchFlow ACP trajectory for P${+sid + 1}.)`;
       $('metrics-view').textContent = JSON.stringify(replayData.metrics || {}, null, 2);
     } else if (liveSnap) {
       const a = frame.agents[selectedSeat];
@@ -2458,14 +2487,15 @@ __SUPER_BOMBERMAN_GFX__
   }
 
   function updateHoverBar() {
-    const bar = $('inspector-bar');
+    // Only rewrite the hover text; #pos-lbl lives in the same bar and must survive.
+    const info = $('hover-info');
     const frame = activeFrame();
     if (!frame || !hoverCell) return;
     const { r, c } = hoverCell;
     const tile = frame.board[r][c];
     const parts = [`<strong>(${r}, ${c})</strong>`, TILE_NAMES[tile] || `Tile ${tile}`];
     const bomb = frame.bombs.find(b => b.r === r && b.c === c);
-    if (bomb) parts.push(`💣 Owner S${bomb.owner} · Fuse <strong>${bomb.life}</strong> · Range ${bomb.range}${bomb.dir ? ' · Sliding '+ACT_NAMES[bomb.dir] : ''}`);
+    if (bomb) parts.push(`💣 Owner P${bomb.owner + 1} · Fuse <strong>${bomb.life}</strong> · Range ${bomb.range}${bomb.dir ? ' · Sliding '+ACT_NAMES[bomb.dir] : ''}`);
     const flame = frame.flames.find(f => f.r === r && f.c === c);
     if (flame) parts.push(`🔥 Flame life ${flame.life}`);
     const dCell = (frame.danger || []).find(d => d[0] === r && d[1] === c);
@@ -2475,8 +2505,8 @@ __SUPER_BOMBERMAN_GFX__
       if (hi && tile === 2) parts.push(`🎁 Hidden: <strong>${hi.label}</strong>`);
     }
     const ag = frame.agents.find(a => a.alive && a.r === r && a.c === c);
-    if (ag) parts.push(`Agent <strong style="color:${SEAT_COLORS[ag.id]}">S${ag.id}</strong> (Ammo ${ag.ammo}, R${ag.range}${ag.kick ? ', Kick' : ''})`);
-    bar.innerHTML = `<span>${parts.join(' · ')}</span><span class="mono">${$('pos-lbl').textContent}</span>`;
+    if (ag) parts.push(`Agent <strong style="color:${SEAT_COLORS[ag.id]}">P${ag.id + 1}</strong> (Ammo ${ag.ammo}, R${ag.range}${ag.kick ? ', Kick' : ''})`);
+    info.innerHTML = parts.join(' · ');
   }
 
   // ============== SUPER BOMBERMAN 16-BIT CANVAS RENDERER ==============
