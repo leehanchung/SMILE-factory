@@ -1,0 +1,80 @@
+# Task matrix for referee-backed Pommerman BenchFlow arena tasks.
+#
+# Modes:
+#   - ffa        : 4-way Free-For-All (full observability)
+#   - team       : 2v2 Team 2018 (9x9 Fog-of-War, Team 0 = seats 0&2, Team 1 = seats 1&3)
+#   - team_radio : 2v2 TeamRadio 2019 (9x9 Fog-of-War + 2-word teammate radio)
+
+lean:
+  - id: pommerman-arena-single-ffa
+    mode: ffa
+    seat: 0
+    seed: 101
+    max_steps: 40
+    difficulty: medium
+    opponents: [random, random, random]
+    simulate: false
+
+  - id: pommerman-arena-single-team
+    mode: team
+    seat: 0
+    seed: 102
+    max_steps: 40
+    difficulty: medium
+    opponents: [random, simple, random]
+    simulate: false
+
+  - id: pommerman-arena-single-team-radio
+    mode: team_radio
+    seat: 0
+    seed: 103
+    max_steps: 40
+    difficulty: hard
+    opponents: [random, simple, random]
+    simulate: false
+
+full:
+  - id: pommerman-arena-single-ffa-s101
+    mode: ffa
+    seat: 0
+    seed: 101
+    max_steps: 60
+    difficulty: medium
+    opponents: [random, random, random]
+    simulate: false
+
+  - id: pommerman-arena-single-ffa-simple-s104
+    mode: ffa
+    seat: 0
+    seed: 104
+    max_steps: 60
+    difficulty: hard
+    opponents: [simple, simple, simple]
+    simulate: true
+
+  - id: pommerman-arena-single-team-s102
+    mode: team
+    seat: 0
+    seed: 102
+    max_steps: 60
+    difficulty: medium
+    opponents: [random, simple, random]
+    simulate: false
+
+  - id: pommerman-arena-single-team-simple-s105
+    mode: team
+    seat: 0
+    seed: 105
+    max_steps: 60
+    difficulty: hard
+    opponents: [simple, simple, simple]
+    simulate: true
+
+  - id: pommerman-arena-single-team-radio-s103
+    mode: team_radio
+    seat: 0
+    seed: 103
+    max_steps: 60
+    difficulty: hard
+    opponents: [random, simple, random]
+    simulate: false

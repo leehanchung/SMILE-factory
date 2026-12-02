@@ -22,6 +22,8 @@ AGENT ?= pi
 MODEL ?= vllm/qwen35-2b-base
 SANDBOX ?= docker
 CONCURRENCY ?= 5
+# BF_ARGS: extra `bench eval run` flags, e.g. BF_ARGS="--include <task> --include <task>"
+BF_ARGS ?=
 # N: tasks to generate (gen target)
 N ?= 50
 # ENGINE_PORT: local engine — SGLang 30000, vLLM 8000
@@ -83,12 +85,16 @@ endif
 # Docker-Desktop-on-WSL: force host.docker.internal for the proxy (see docs/).
 export BENCHFLOW_DOCKER_HOST_ADDRESS ?= host.docker.internal
 
-.PHONY: eval eval-direct serve serve-vllm gen gen-all smoke check-engine clean help
+.PHONY: eval eval-direct serve serve-vllm gen gen-all gen-pommerman pommerman-arena pommerman-replay pommerman-web smoke check-engine clean help
 
 help:
 	@echo "Run from eval/_tooling/:"
 	@echo "  make serve                       start the engine (SGLang :30000)"
 	@echo "  make gen BENCHMARK=simpleqa N=50 generate task dirs -> benchmarks/<B>/tasks/"
+	@echo "  make gen-pommerman               generate Pommerman Track C + referee arena tasks"
+	@echo "  make pommerman-arena SEATS=...   run a 1-4 model concurrent Pommerman arena match"
+	@echo "  make pommerman-replay INPUT=...  render interactive replay.html for a Pommerman match"
+	@echo "  make pommerman-web               launch interactive Pommerman web game & live viewer"
 	@echo "  make eval BENCHMARK=.. AGENT=.. MODEL=..   run a benchmark via BenchFlow"
 	@echo "  make smoke                       sanity-check agent->engine (no Docker)"
 	@echo "Knobs: BENCHMARK AGENT MODEL SANDBOX CONCURRENCY  (see top of Makefile)"
@@ -100,7 +106,7 @@ eval: $(ENGINE_DEP)
 	  --agent $(AGENT) --model $(MODEL) \
 	  --sandbox $(SANDBOX) --concurrency $(CONCURRENCY) \
 	  --jobs-dir $(EVAL)/_runs/$(AGENT)/$(BENCHMARK) \
-	  $(ENGINE_ENV)
+	  $(ENGINE_ENV) $(BF_ARGS)
 
 serve:
 	bash scripts/serve_sglang.sh
@@ -114,6 +120,37 @@ gen:
 gen-all:
 	$(MAKE) gen BENCHMARK=simpleqa N=$(N)
 	$(MAKE) gen BENCHMARK=hotpotqa N=$(N)
+
+# Pommerman BenchFlow tasks (Track C + referee-backed single-agent arena tasks).
+FULL ?=
+POMMERMAN_ONLY ?= all
+gen-pommerman:
+	cd $(EVAL)/.. && uv run --project eval/arenas/pommerman \
+	  python eval/_tooling/scripts/gen_pommerman_tasks.py --only $(POMMERMAN_ONLY) $(if $(FULL),--full,)
+
+# Multi-agent Pommerman arena (direct concurrent seats or BenchFlow rendezvous).
+SEATS ?= simple,simple,random,random
+MODE ?= ffa
+SEED ?= 0
+MAX_STEPS ?= 200
+ARENA_OUT ?= eval/_runs/pommerman_arena
+pommerman-arena:
+	cd $(EVAL)/.. && uv run --project eval/arenas/pommerman \
+	  python eval/_tooling/scripts/run_pommerman_arena.py \
+	  --seats $(SEATS) --mode $(MODE) --seed $(SEED) --max-steps $(MAX_STEPS) --out $(ARENA_OUT)
+
+# Render (and optionally serve with SERVE=1) interactive Pommerman replay.html.
+INPUT ?=
+SERVE ?=
+pommerman-replay:
+	cd $(EVAL)/.. && uv run --project eval/arenas/pommerman \
+	  pommerman-replay $(INPUT) $(if $(SERVE),--serve,)
+
+# Interactive Pommerman Web Game (play vs bots, spectate live bots, browse replays).
+WEB_PORT ?= 8765
+pommerman-web:
+	cd $(EVAL)/.. && uv run --project eval/arenas/pommerman \
+	  pommerman-web --port $(WEB_PORT) --mode $(MODE) --seed $(SEED) --open
 
 smoke: check-engine
 	bash scripts/smoke_pi.sh
