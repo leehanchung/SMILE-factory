@@ -39,12 +39,26 @@ from mcp_analytics.metrics import (
     precision_recall_f1,
     wilson_ci,
 )
-from mcp_analytics.tasks_spec import TASKS
 
 
-def _load_job_trials(job_dir: Path, trial_idx: int, mode: str) -> dict[str, dict[str, Any]]:
+def _load_task_metadata(tasks_dir: Path) -> dict[str, dict[str, Any]]:
+    """Load ground-truth task metadata directly from committed task verifier/gold.json files."""
+    specs: dict[str, dict[str, Any]] = {}
+    for gold_path in sorted(tasks_dir.glob("*/verifier/gold.json")):
+        meta = json.loads(gold_path.read_text(encoding="utf-8"))
+        specs[str(meta["task_id"])] = meta
+    if not specs:
+        raise ValueError(f"No task verifier/gold.json files found under {tasks_dir}")
+    return specs
+
+
+def _load_job_trials(
+    job_dir: Path,
+    trial_idx: int,
+    mode: str,
+    spec_by_id: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
     """Load all task rollouts from a single BenchFlow timestamped job directory."""
-    spec_by_id = {t.task_id: t for t in TASKS}
     out: dict[str, dict[str, Any]] = {}
     for sub in sorted(job_dir.iterdir()):
         if not sub.is_dir():
@@ -82,8 +96,8 @@ def _load_job_trials(job_dir: Path, trial_idx: int, mode: str) -> dict[str, dict
 
         srv_metrics = extract_trial_server_metrics(
             events,
-            planted_fault_tool=spec.planted_fault_tool,
-            planted_gap=spec.planted_gap,
+            planted_fault_tool=spec.get("planted_fault_tool"),
+            planted_gap=spec.get("planted_gap"),
         )
 
         # Agent timing, trajectory steps, and token telemetry from BenchFlow result.json
@@ -109,15 +123,15 @@ def _load_job_trials(job_dir: Path, trial_idx: int, mode: str) -> dict[str, dict
             "task_id": task_id,
             "trial_idx": trial_idx,
             "mode": mode,
-            "regime": spec.regime,
-            "intent_class": spec.intent_class,
-            "fault_profile": spec.fault_profile,
-            "planted_fault_tool": spec.planted_fault_tool,
-            "planted_gap": spec.planted_gap,
+            "regime": spec["regime"],
+            "intent_class": spec["intent_class"],
+            "fault_profile": spec["fault_profile"],
+            "planted_fault_tool": spec.get("planted_fault_tool"),
+            "planted_gap": spec.get("planted_gap"),
             "reward": reward,
             "passed": 1 if reward >= 0.999 else 0,
             "pred": pred,
-            "gold_answer": spec.gold_answer,
+            "gold_answer": spec["gold_answer"],
             "error": res.get("error"),
             "exec_sec": round(exec_sec, 3),
             "trajectory_steps": steps,
@@ -151,6 +165,7 @@ def analyze_runs(
     baseline_dirs: list[Path],
     analytics_dirs: list[Path],
     *,
+    tasks_dir: Path,
     non_inferiority_margin: float = -0.05,
     oracle_baseline_score: float | None = None,
     oracle_analytics_score: float | None = None,
@@ -160,6 +175,8 @@ def analyze_runs(
     model_label: str = "unknown",
 ) -> dict[str, Any]:
     """Compute full paired statistical, signal-quality, and blind-reconstruction analysis."""
+    spec_by_id = _load_task_metadata(tasks_dir)
+    task_ids = sorted(spec_by_id.keys())
     n_trials = min(len(baseline_dirs), len(analytics_dirs))
     if n_trials == 0:
         raise ValueError("Need at least one baseline and one analytics BenchFlow job dir.")
@@ -169,10 +186,9 @@ def analyze_runs(
     paired_rows: list[tuple[dict[str, Any], dict[str, Any]]] = []
 
     for idx in range(n_trials):
-        b_map = _load_job_trials(baseline_dirs[idx], idx, "baseline")
-        a_map = _load_job_trials(analytics_dirs[idx], idx, "analytics")
-        for spec in TASKS:
-            tid = spec.task_id
+        b_map = _load_job_trials(baseline_dirs[idx], idx, "baseline", spec_by_id)
+        a_map = _load_job_trials(analytics_dirs[idx], idx, "analytics", spec_by_id)
+        for tid in task_ids:
             if tid in b_map:
                 base_trials.append(b_map[tid])
             if tid in a_map:
@@ -325,7 +341,9 @@ def analyze_runs(
         for e in all_ana_events
         if e.get("event_type") == "tool_call" and e.get("tool") == "get_more_tools"
     ]
-    planted_gaps = sorted({t.planted_gap for t in TASKS if t.planted_gap})
+    planted_gaps = sorted(
+        {str(s["planted_gap"]) for s in spec_by_id.values() if s.get("planted_gap")}
+    )
 
     surfaced_gaps: dict[str, int] = {}
     for g in planted_gaps:
@@ -485,7 +503,7 @@ def analyze_runs(
         "meta": {
             "agent": agent_label,
             "model": model_label,
-            "n_tasks": len(TASKS),
+            "n_tasks": len(spec_by_id),
             "n_trials_per_condition": n_trials,
             "n_paired_rollouts": len(paired_rows),
             "baseline_dirs": [str(p) for p in baseline_dirs[:n_trials]],
@@ -875,11 +893,12 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Analyze paired BenchFlow MCP analytics runs.")
+    ap.add_argument("--tasks-dir", type=Path, default=PROJECT_ROOT / "tasks" / "analytics")
     ap.add_argument("--baseline-root", type=Path, required=True)
     ap.add_argument("--analytics-root", type=Path, required=True)
     ap.add_argument("--k", type=int, default=3, help="Number of latest runs per condition to analyze.")
     ap.add_argument("--agent", default="codex-acp")
-    ap.add_argument("--model", default="gpt-5.3-codex")
+    ap.add_argument("--model", default="gpt-5.6-luna")
     ap.add_argument("--oracle-baseline", type=float, default=None)
     ap.add_argument("--oracle-analytics", type=float, default=None)
     ap.add_argument("--nop-baseline", type=float, default=None)
@@ -893,6 +912,7 @@ def main() -> None:
     summary = analyze_runs(
         b_dirs,
         a_dirs,
+        tasks_dir=args.tasks_dir,
         oracle_baseline_score=args.oracle_baseline,
         oracle_analytics_score=args.oracle_analytics,
         nop_baseline_score=args.nop_baseline,

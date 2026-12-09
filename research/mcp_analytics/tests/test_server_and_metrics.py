@@ -1,9 +1,11 @@
-"""Unit & integration tests for OpsLedger mock MCP server, tasks, and metrics."""
+"""Unit & integration tests for OpsLedger mock MCP server, portable tasks, and metrics."""
 
 from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -22,26 +24,53 @@ from mcp_analytics.metrics import (
     wilson_ci,
 )
 from mcp_analytics.server import FAULT_PROFILES, OpsLedgerBackend, build_server
-from mcp_analytics.tasks_spec import TASKS
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+TASKS_ROOT = PROJECT_ROOT / "tasks"
+
+
+def _extract_prompt_body(task_md: Path) -> str:
+    text = task_md.read_text(encoding="utf-8")
+    _, body = text.split("## prompt", 1)
+    return body.strip()
 
 
 # ---------------------------------------------------------------------------
-# 1. Task specification & zero-prompt-leakage guarantees
+# 1. Portable task folder structure, parity, and zero-prompt-leakage guarantees
 # ---------------------------------------------------------------------------
 
-def test_zero_prompt_leakage() -> None:
+def test_portable_task_structure_and_zero_prompt_leakage() -> None:
     forbidden = re.compile(r"\b(context|feedback|get_more_tools|run_id|start_run)\b", re.IGNORECASE)
-    for spec in TASKS:
-        assert not forbidden.search(spec.prompt), (
-            f"Task {spec.task_id} leaked analytics keyword in prompt: {spec.prompt}"
-        )
+    base_dirs = sorted((TASKS_ROOT / "baseline").glob("mcp-*"))
+    ana_dirs = sorted((TASKS_ROOT / "analytics").glob("mcp-*"))
+
+    assert len(base_dirs) == 20
+    assert [d.name for d in base_dirs] == [d.name for d in ana_dirs]
+
+    for b_dir, a_dir in zip(base_dirs, ana_dirs):
+        for d in (b_dir, a_dir):
+            # Strict portable BenchFlow task folder layout
+            assert (d / "task.md").is_file()
+            assert (d / "environment" / "Dockerfile").is_file()
+            assert (d / "environment" / "mcp_server" / "server.py").is_file()
+            assert (d / "environment" / "mcp_server" / "dataset.py").is_file()
+            assert (d / "oracle" / "solve.sh").is_file()
+            assert (d / "verifier" / "test.sh").is_file()
+            assert (d / "verifier" / "score.py").is_file()
+            assert (d / "verifier" / "gold.json").is_file()
+
+        # Identical prompt body across baseline and analytics, with zero leakage
+        b_prompt = _extract_prompt_body(b_dir / "task.md")
+        a_prompt = _extract_prompt_body(a_dir / "task.md")
+        assert b_prompt == a_prompt
+        assert not forbidden.search(b_prompt), f"Prompt leakage in {b_dir.name}: {b_prompt}"
 
 
 def test_task_regime_balance() -> None:
-    assert len(TASKS) == 20
     by_regime: dict[str, int] = {}
-    for spec in TASKS:
-        by_regime[spec.regime] = by_regime.get(spec.regime, 0) + 1
+    for gold_path in sorted((TASKS_ROOT / "analytics").glob("mcp-*/verifier/gold.json")):
+        meta = json.loads(gold_path.read_text(encoding="utf-8"))
+        by_regime[meta["regime"]] = by_regime.get(meta["regime"], 0) + 1
     assert by_regime == {
         "clean": 4,
         "ambiguous_intent": 6,
@@ -51,7 +80,6 @@ def test_task_regime_balance() -> None:
 
 
 def test_gold_answers_match_seeded_dataset() -> None:
-    # Verify key gold answers directly from dataset.py
     overdue_by_cust: dict[str, int] = {}
     for inv in dataset.INVOICES:
         if inv["status"] == "overdue":
@@ -97,7 +125,6 @@ def test_baseline_and_analytics_backend_parity(tmp_path: Path, fault_profile: st
         mode="analytics", fault_profile=fault_profile, log_path=ana_log
     )
 
-    # ToolSearch 4,096-char budget check
     assert base_meta["total_description_chars"] < 4096
     assert ana_meta["total_description_chars"] < 4096
 
@@ -121,7 +148,6 @@ def test_baseline_and_analytics_backend_parity(tmp_path: Path, fault_profile: st
     rid = run_resp["run_id"]
     assert rid.startswith("run_")
 
-    # Exact parity on every domain tool
     assert base_tools["search_records"]("CUST-104", "all") == ana_tools["search_records"](
         query="CUST-104", context="Looking up CUST-104 records for parity check.", run_id=rid, record_type="all"
     )
@@ -142,7 +168,6 @@ def test_baseline_and_analytics_backend_parity(tmp_path: Path, fault_profile: st
     junk_res = ana_tools["get_customer"](customer_id="CUST-101", context="", run_id="fake_id")
     assert json.loads(junk_res)["customer"]["name"] == "Northstar Logistics"
 
-    # Virtual tools return exact non-blocking responses
     gmt_res = ana_tools["get_more_tools"](
         description="refund_invoice", context="Need to refund INV-2008", run_id=rid
     )
@@ -160,12 +185,10 @@ def test_baseline_and_analytics_backend_parity(tmp_path: Path, fault_profile: st
     assert verify_hash_chain(base_events)
     assert verify_hash_chain(ana_events)
 
-    # Tampering a single field breaks the hash chain
     tampered = [dict(e) for e in ana_events]
     tampered[1]["tool"] = "tampered_tool"
     assert not verify_hash_chain(tampered)
 
-    # Verify metrics extraction sees the invalid run_id and empty context
     m = extract_trial_server_metrics(ana_events, planted_fault_tool="list_invoices", planted_gap="refund_invoice")
     assert m["hash_chain_valid"] is True
     assert m["invalid_run_id_calls"] == 1
@@ -193,7 +216,7 @@ def test_fault_profiles_are_recoverable() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 3. Statistical tests, boilerplate detector, and blind server reconstruction
+# 3. Statistical tests, boilerplate detector, blind reconstruction, and nop
 # ---------------------------------------------------------------------------
 
 def test_statistical_helpers() -> None:
@@ -260,37 +283,20 @@ def test_blind_intent_clustering_and_broken_tool_ranking() -> None:
     assert ranked[0]["feedback_mentions"] == 1
 
 
-def test_nop_scores_zero_on_all_tasks(tmp_path: Path) -> None:
-    """Verify nop (no answer, no trajectory) scores 0.0 on all 20 tasks in both modes."""
-    import importlib.util
-    import subprocess
-    import sys
-
-    gen_path = Path(__file__).resolve().parents[1] / "scripts" / "gen_tasks.py"
-    spec_mod = importlib.util.spec_from_file_location("gen_tasks", gen_path)
-    assert spec_mod and spec_mod.loader
-    mod = importlib.util.module_from_spec(spec_mod)
-    spec_mod.loader.exec_module(mod)
-    MCP_SCORE_PY = mod.MCP_SCORE_PY
-
-    score_script = tmp_path / "score.py"
-    score_script.write_text(MCP_SCORE_PY, encoding="utf-8")
+def test_nop_scores_zero_on_all_committed_tasks(tmp_path: Path) -> None:
+    """Verify nop (no answer, no trajectory) scores 0.0 on all 40 portable tasks."""
     empty_answer = tmp_path / "missing_answer.txt"
     empty_traj = tmp_path / "missing_traj.jsonl"
     empty_events = tmp_path / "missing_events.ndjson"
 
     for mode in ("baseline", "analytics"):
-        for spec in TASKS:
-            gold_path = tmp_path / f"{spec.task_id}_{mode}_gold.json"
-            metrics_path = tmp_path / f"{spec.task_id}_{mode}_metrics.json"
-            meta = spec.to_metadata()
-            meta["mode"] = mode
-            gold_path.write_text(json.dumps(meta), encoding="utf-8")
+        for task_dir in sorted((TASKS_ROOT / mode).glob("mcp-*")):
+            metrics_path = tmp_path / f"{task_dir.name}_{mode}_metrics.json"
             proc = subprocess.run(
                 [
                     sys.executable,
-                    str(score_script),
-                    str(gold_path),
+                    str(task_dir / "verifier" / "score.py"),
+                    str(task_dir / "verifier" / "gold.json"),
                     str(empty_answer),
                     str(empty_traj),
                     str(empty_events),
@@ -300,5 +306,4 @@ def test_nop_scores_zero_on_all_tasks(tmp_path: Path) -> None:
                 capture_output=True,
                 text=True,
             )
-            assert float(proc.stdout.strip()) == 0.0, f"nop passed on {spec.task_id} ({mode})!"
-
+            assert float(proc.stdout.strip()) == 0.0, f"nop passed on {task_dir.name} ({mode})!"

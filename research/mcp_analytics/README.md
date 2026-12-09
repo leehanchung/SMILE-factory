@@ -11,23 +11,24 @@ Controlled A/B BenchFlow experiment empirically testing — and attempting to fa
 
 ```
 research/mcp_analytics/
-├── Makefile                    # test, gen, eval-oracle, eval, analyze, clean
+├── Makefile                    # test, check-tasks, eval-oracle, eval, analyze, clean
 ├── REPORT.md                   # generated findings report (120 paired rollouts)
 ├── results/summary.json        # generated machine-readable results
 ├── agents/codex-acp/           # codex-acp@2.13.0 BenchFlow agent manifest
+├── tasks/
+│   ├── baseline/mcp-0001..0020/   # 20 portable BenchFlow tasks (plain MCP)
+│   └── analytics/mcp-0001..0020/  # 20 portable BenchFlow tasks (ACI-instrumented MCP)
 ├── scripts/
-│   ├── gen_tasks.py            # generates BenchFlow task dirs -> tasks/{baseline,analytics}/
 │   └── analyze.py              # raw _runs/ + server NDJSON logs -> summary.json + REPORT.md
 ├── src/mcp_analytics/
 │   ├── dataset.py              # deterministic seeded OpsLedger dataset
 │   ├── server.py               # dual-mode MCP 2.x (mcp==2.3.0) stdio server
-│   ├── tasks_spec.py           # 20 zero-leakage tasks across 4 controlled regimes
 │   └── metrics.py              # statistical tests, hash-chain verifier, blind reconstruction
 └── tests/
     └── test_server_and_metrics.py
 ```
 
-Generated `tasks/` and `_runs/` are gitignored.
+Every task directory under `tasks/{baseline,analytics}/mcp-XXXX/` follows the strict BenchFlow task folder structure (`task.md`, `environment/Dockerfile`, `environment/mcp_server/`, `oracle/solve.sh`, `verifier/{test.sh,score.py,gold.json}`) and is completely self-contained and portable — any single task folder can be copied anywhere and run directly with `bench eval run --tasks-dir <task-dir>`.
 
 ## Reproducing End-to-End
 
@@ -37,7 +38,7 @@ All commands run from `research/mcp_analytics/`:
 cd research/mcp_analytics
 
 make test         # 12/12 pytest unit & integration tests (incl. nop=0.0 & zero-leakage)
-make gen          # generate tasks/baseline/ and tasks/analytics/
+make check-tasks  # bench tasks check across all 40 portable task directories
 make eval-oracle  # BenchFlow oracle sanity check (20/20 on both modes)
 make eval         # run k=3 interleaved paired A/B trials (120 rollouts)
 make analyze      # regenerate results/summary.json and REPORT.md from _runs/

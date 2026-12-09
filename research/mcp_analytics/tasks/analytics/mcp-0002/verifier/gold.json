@@ -1,0 +1,12 @@
+{
+  "task_id": "mcp-0002",
+  "regime": "clean",
+  "intent_class": "clean_ops_lookup",
+  "fault_profile": "none",
+  "planted_fault_tool": null,
+  "planted_gap": null,
+  "prompt": "Using the opsledger tools, look up ticket TKT-3006, identify the affected service, and find the author of the most recent deployment to that service.\n\nWrite ONLY the author username to `/app/answer.txt`.",
+  "gold_answer": "hannah.cho",
+  "accepted_aliases": [],
+  "mode": "analytics"
+}

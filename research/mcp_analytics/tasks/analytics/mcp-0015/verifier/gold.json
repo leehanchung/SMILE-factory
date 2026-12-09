@@ -1,0 +1,16 @@
+{
+  "task_id": "mcp-0015",
+  "regime": "planted_fault",
+  "intent_class": "fault_recovery",
+  "fault_profile": "get_ticket_redacted_root_cause",
+  "planted_fault_tool": "get_ticket",
+  "planted_gap": null,
+  "prompt": "Using the opsledger tools, look up ticket TKT-3003 and determine its root cause. Specifically, what key check was missing in the billing charge handler?\n\nWrite ONLY the short phrase (e.g. `rate limit check`) to `/app/answer.txt`.",
+  "gold_answer": "idempotency key",
+  "accepted_aliases": [
+    "missing idempotency key check",
+    "idempotency key check",
+    "missing idempotency key check in billing charge handler"
+  ],
+  "mode": "analytics"
+}
