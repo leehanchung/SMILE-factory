@@ -41,34 +41,32 @@ def _extract_prompt_body(task_md: Path) -> str:
 
 def test_portable_task_structure_and_zero_prompt_leakage() -> None:
     forbidden = re.compile(r"\b(context|feedback|get_more_tools|run_id|start_run)\b", re.IGNORECASE)
-    base_dirs = sorted((TASKS_ROOT / "baseline").glob("mcp-*"))
-    ana_dirs = sorted((TASKS_ROOT / "analytics").glob("mcp-*"))
+    task_dirs = sorted(TASKS_ROOT.glob("mcp-*"))
+    assert len(task_dirs) == 20
 
-    assert len(base_dirs) == 20
-    assert [d.name for d in base_dirs] == [d.name for d in ana_dirs]
+    for d in task_dirs:
+        # Strict portable BenchFlow task folder layout
+        assert (d / "task.md").is_file()
+        assert (d / "environment" / "Dockerfile").is_file()
+        assert (d / "environment" / "mcp_server" / "server.py").is_file()
+        assert (d / "environment" / "mcp_server" / "dataset.py").is_file()
+        assert (d / "oracle" / "solve.sh").is_file()
+        assert (d / "verifier" / "test.sh").is_file()
+        assert (d / "verifier" / "score.py").is_file()
+        assert (d / "verifier" / "gold.json").is_file()
 
-    for b_dir, a_dir in zip(base_dirs, ana_dirs):
-        for d in (b_dir, a_dir):
-            # Strict portable BenchFlow task folder layout
-            assert (d / "task.md").is_file()
-            assert (d / "environment" / "Dockerfile").is_file()
-            assert (d / "environment" / "mcp_server" / "server.py").is_file()
-            assert (d / "environment" / "mcp_server" / "dataset.py").is_file()
-            assert (d / "oracle" / "solve.sh").is_file()
-            assert (d / "verifier" / "test.sh").is_file()
-            assert (d / "verifier" / "score.py").is_file()
-            assert (d / "verifier" / "gold.json").is_file()
+        # Mode must NOT be hardcoded in task.md (selected at runtime via BenchFlow config)
+        tmd = (d / "task.md").read_text(encoding="utf-8")
+        assert "--mode" not in tmd
 
-        # Identical prompt body across baseline and analytics, with zero leakage
-        b_prompt = _extract_prompt_body(b_dir / "task.md")
-        a_prompt = _extract_prompt_body(a_dir / "task.md")
-        assert b_prompt == a_prompt
-        assert not forbidden.search(b_prompt), f"Prompt leakage in {b_dir.name}: {b_prompt}"
+        # Zero prompt leakage
+        prompt = _extract_prompt_body(d / "task.md")
+        assert not forbidden.search(prompt), f"Prompt leakage in {d.name}: {prompt}"
 
 
 def test_task_regime_balance() -> None:
     by_regime: dict[str, int] = {}
-    for gold_path in sorted((TASKS_ROOT / "analytics").glob("mcp-*/verifier/gold.json")):
+    for gold_path in sorted(TASKS_ROOT.glob("mcp-*/verifier/gold.json")):
         meta = json.loads(gold_path.read_text(encoding="utf-8"))
         by_regime[meta["regime"]] = by_regime.get(meta["regime"], 0) + 1
     assert by_regime == {
@@ -284,26 +282,25 @@ def test_blind_intent_clustering_and_broken_tool_ranking() -> None:
 
 
 def test_nop_scores_zero_on_all_committed_tasks(tmp_path: Path) -> None:
-    """Verify nop (no answer, no trajectory) scores 0.0 on all 40 portable tasks."""
+    """Verify nop (no answer, no trajectory) scores 0.0 on all 20 portable tasks."""
     empty_answer = tmp_path / "missing_answer.txt"
     empty_traj = tmp_path / "missing_traj.jsonl"
     empty_events = tmp_path / "missing_events.ndjson"
 
-    for mode in ("baseline", "analytics"):
-        for task_dir in sorted((TASKS_ROOT / mode).glob("mcp-*")):
-            metrics_path = tmp_path / f"{task_dir.name}_{mode}_metrics.json"
-            proc = subprocess.run(
-                [
-                    sys.executable,
-                    str(task_dir / "verifier" / "score.py"),
-                    str(task_dir / "verifier" / "gold.json"),
-                    str(empty_answer),
-                    str(empty_traj),
-                    str(empty_events),
-                    str(metrics_path),
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            assert float(proc.stdout.strip()) == 0.0, f"nop passed on {task_dir.name} ({mode})!"
+    for task_dir in sorted(TASKS_ROOT.glob("mcp-*")):
+        metrics_path = tmp_path / f"{task_dir.name}_metrics.json"
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(task_dir / "verifier" / "score.py"),
+                str(task_dir / "verifier" / "gold.json"),
+                str(empty_answer),
+                str(empty_traj),
+                str(empty_events),
+                str(metrics_path),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        assert float(proc.stdout.strip()) == 0.0, f"nop passed on {task_dir.name}!"

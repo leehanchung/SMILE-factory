@@ -21,6 +21,7 @@ import argparse
 import atexit
 import hashlib
 import json
+import os
 import queue
 import secrets
 import sys
@@ -519,7 +520,12 @@ def build_server(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run OpsLedger mock MCP server over stdio.")
-    parser.add_argument("--mode", choices=["baseline", "analytics"], default="baseline")
+    parser.add_argument(
+        "--mode",
+        choices=["baseline", "analytics"],
+        default=os.environ.get("MCP_ANALYTICS_MODE", "analytics"),
+        help="Server mode (defaults to $MCP_ANALYTICS_MODE, or 'analytics' if unset).",
+    )
     parser.add_argument("--fault-profile", choices=list(FAULT_PROFILES), default="none")
     parser.add_argument("--log-path", type=Path, default=Path("/logs/artifacts/mcp_events.ndjson"))
     args = parser.parse_args()

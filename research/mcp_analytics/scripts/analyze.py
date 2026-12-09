@@ -893,7 +893,7 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Analyze paired BenchFlow MCP analytics runs.")
-    ap.add_argument("--tasks-dir", type=Path, default=PROJECT_ROOT / "tasks" / "analytics")
+    ap.add_argument("--tasks-dir", type=Path, default=PROJECT_ROOT / "tasks")
     ap.add_argument("--baseline-root", type=Path, required=True)
     ap.add_argument("--analytics-root", type=Path, required=True)
     ap.add_argument("--k", type=int, default=3, help="Number of latest runs per condition to analyze.")
