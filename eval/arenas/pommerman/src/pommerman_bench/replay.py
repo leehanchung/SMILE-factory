@@ -265,6 +265,11 @@ def build_replay_payload(
             "max_steps": int(cfg.get("max_steps", 800)),
             "is_partially_observable": bool(cfg.get("is_partially_observable", True)),
             "agent_view_size": cfg.get("agent_view_size", 4) or 4,
+            **{
+                k: cfg[k]
+                for k in ("rules", "hurry_up_step", "hurry_up_rings", "round_seconds")
+                if cfg.get(k) is not None
+            },
         },
         "seed": game_log.get("seed", 0),
         "seats": seats,
@@ -880,7 +885,8 @@ __SUPER_BOMBERMAN_GFX__
     if (!N) return;
     const frame = FRAMES[curFrame];
     scrubber.value = curFrame;
-    $("stepReadout").textContent = `Step ${frame.step} / ${Math.max(0, N - 1)}`;
+    const clockTxt = roundClockLabel(DATA.config, frame.step);
+    $("stepReadout").textContent = `${clockTxt ? clockTxt + " · " : ""}Step ${frame.step} / ${Math.max(0, N - 1)}`;
 
     const eb = $("eventBanner");
     if (frame.deaths && frame.deaths.length) {

@@ -18,6 +18,7 @@ import numpy as np
 
 from ..core.constants import Action, GameType, Item
 from ..core.env import PommermanConfig
+from ..core.round_rules import format_clock
 from .protocol import Seat, SeatAction, serialize_obs
 
 # Approximate USD per 1M (input, output) tokens for cost estimation.
@@ -105,7 +106,28 @@ def format_obs_ascii(obs: dict[str, Any], seat_id: int) -> str:
     if "message" in obs:
         lines.append(f"Teammate radio message: {list(obs['message'])}")
 
+    lines.extend(_format_round_lines(obs))
     return "\n".join(lines)
+
+
+def _format_round_lines(obs: dict[str, Any]) -> list[str]:
+    """Arcade round clock + Hurry Up collapse warning (absent under classic rules)."""
+    if "time_left_s" not in obs:
+        return []
+    clock = format_clock(float(obs["time_left_s"]))
+    upcoming = obs.get("collapse_next") or []
+    nxt = ", ".join(f"({r},{c}) in {eta}" for r, c, eta in upcoming)
+    if obs.get("hurry_up"):
+        return [
+            f"Clock {clock} left ({obs.get('steps_left')} steps). HURRY UP! Rigid walls are dropping "
+            "from the outer edge inward; anything on a dropping tile dies. "
+            f"Next walls (row,col) in N steps: {nxt}"
+        ]
+    return [
+        f"Clock {clock} left ({obs.get('steps_left')} steps). Hurry Up in {obs.get('hurry_up_in')} steps: "
+        "then rigid walls drop clockwise from the outer edge inward and crush anything underneath; "
+        "time up with several sides alive = draw."
+    ]
 
 
 def format_obs_json(obs: dict[str, Any], seat_id: int) -> str:

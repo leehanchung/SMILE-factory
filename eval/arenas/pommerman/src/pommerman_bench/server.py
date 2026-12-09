@@ -247,6 +247,7 @@ class MatchServer:
                 "agent_view_size": self.config.agent_view_size,
                 "radio_vocab_size": self.config.radio_vocab_size,
                 "radio_num_words": self.config.radio_num_words,
+                **self.config.round_rule_fields(),
                 "max_blast_strength": self.config.effective_max_blast_strength,
                 "timeout_ms": self.timeout_ms,
             },

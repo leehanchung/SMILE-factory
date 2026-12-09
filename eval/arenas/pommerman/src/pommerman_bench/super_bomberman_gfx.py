@@ -767,6 +767,87 @@ function renderSuperBombermanBoard(ctx, canvas, frame, cfg, nowMs, opts) {
     ctx.strokeRect(hx + 1.5, hy + 1.5, cell - 3, cell - 3);
   }
 
+  // PASS 9: Arcade round rules — warn on tiles about to collapse, flash HURRY UP!
+  const ri = roundInfo(cfg, frame.step);
+  if (ri) {
+    const pulse = 0.55 + 0.45 * Math.sin(nowMs / 120);
+    for (const [r, c, eta] of ri.upcoming) {
+      if (eta > 3 || !isVisible(r, c)) continue;
+      const x = pad + c * cell, y = pad + r * cell;
+      ctx.fillStyle = `rgba(239, 68, 68, ${0.18 + 0.22 * pulse * (4 - eta) / 3})`;
+      ctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+      ctx.strokeStyle = `rgba(254, 202, 202, ${0.6 + 0.4 * pulse})`;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 2, y + 2, cell - 4, cell - 4);
+      ctx.fillStyle = '#fff1f2';
+      ctx.font = `800 ${Math.round(cell * 0.32)}px system-ui`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(eta <= 1 ? '!' : String(eta), x + cell / 2, y + cell / 2);
+    }
+    if (ri.hurryUp && frame.step - ri.hurryUpStep < 6) {
+      const bw = boardPx * 0.62, bh = cell * 1.25;
+      const bx = pad + (boardPx - bw) / 2, by = pad + boardPx / 2 - bh / 2;
+      ctx.fillStyle = 'rgba(127, 29, 29, 0.88)';
+      sbRoundRect(ctx, bx, by, bw, bh, 12);
+      ctx.fill();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = `rgba(254, 240, 138, ${0.75 + 0.25 * pulse})`;
+      ctx.font = `900 ${Math.round(cell * 0.72)}px system-ui`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('HURRY UP!', pad + boardPx / 2, by + bh / 2 + 1);
+    }
+  }
+
   ctx.restore();
+}
+
+// ---- Arcade round rules (mirrors pommerman_bench/core/round_rules.py) ----
+function ringSpiral(N, rings) {
+  const out = [];
+  for (let k = 0; k < rings; k++) {
+    const lo = k, hi = N - 1 - k;
+    if (lo > hi) break;
+    if (lo === hi) { out.push([lo, lo]); break; }
+    for (let c = lo; c < hi; c++) out.push([lo, c]);
+    for (let r = lo; r < hi; r++) out.push([r, hi]);
+    for (let c = hi; c > lo; c--) out.push([hi, c]);
+    for (let r = hi; r > lo; r--) out.push([r, lo]);
+  }
+  return out;
+}
+
+function roundInfo(cfg, step) {
+  if (!cfg || cfg.hurry_up_step === undefined || cfg.hurry_up_step === null) return null;
+  const N = cfg.board_size || 11;
+  const maxSteps = cfg.max_steps || 120;
+  const start = cfg.hurry_up_step;
+  const tiles = ringSpiral(N, cfg.hurry_up_rings || 3);
+  const window_ = Math.max(1, maxSteps - start);
+  const s = step || 0;
+  const upcoming = [];
+  tiles.forEach(([r, c], i) => {
+    const at = start + 1 + Math.floor(i * window_ / tiles.length);
+    if (at > s) upcoming.push([r, c, at - s]);
+  });
+  const secs = cfg.round_seconds || 120;
+  const left = Math.max(0, secs * (maxSteps - s) / maxSteps);
+  const t = Math.max(0, Math.round(left));
+  return {
+    hurryUp: s >= start,
+    hurryUpStep: start,
+    timeLeftS: left,
+    clock: `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`,
+    upcoming,
+  };
+}
+
+function roundClockLabel(cfg, step) {
+  const ri = roundInfo(cfg, step);
+  if (!ri) return '';
+  return ri.hurryUp ? `⏱ ${ri.clock} · HURRY UP!` : `⏱ ${ri.clock}`;
 }
 """

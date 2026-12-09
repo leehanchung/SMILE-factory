@@ -21,6 +21,7 @@ import time
 from typing import Any, Callable
 
 from .llm_seat import LLMProvider, LLMResponse, LLMSeat
+from .protocol import DEFAULT_LIVE_EFFORT
 
 
 def _parse_codex_model_spec(spec: str) -> tuple[str, str | None]:
@@ -98,7 +99,7 @@ class CodexCLIProvider(LLMProvider):
     ) -> None:
         parsed_model, parsed_effort = _parse_codex_model_spec(model)
         super().__init__(model=parsed_model)
-        self.effort = effort if effort is not None else parsed_effort
+        self.effort = effort or parsed_effort or DEFAULT_LIVE_EFFORT
         self.codex_bin = codex_bin
         self._runner = runner or subprocess.run
 

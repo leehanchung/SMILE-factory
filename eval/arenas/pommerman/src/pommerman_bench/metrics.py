@@ -132,6 +132,7 @@ def compute_game_metrics(game_log: dict[str, Any]) -> dict[str, Any]:
                     "teammate_bomb": 0,
                     "enemy_bomb": 0,
                     "unknown_flame": 0,
+                    "crushed": 0,
                 },
                 "timeouts": 0,
                 "mean_latency_ms": 0.0,
@@ -254,7 +255,7 @@ def aggregate_metrics(game_logs: Sequence[dict[str, Any]]) -> dict[str, Any]:
         cost = sum(m["per_seat"][sid]["cost_usd"] for m in per_game)
         causes = {
             k: sum(m["per_seat"][sid]["death_causes"][k] for m in per_game)
-            for k in ("walked_into_flame", "self_bomb", "teammate_bomb", "enemy_bomb", "unknown_flame")
+            for k in ("walked_into_flame", "self_bomb", "teammate_bomb", "enemy_bomb", "unknown_flame", "crushed")
         }
         agg_seats.append(
             {

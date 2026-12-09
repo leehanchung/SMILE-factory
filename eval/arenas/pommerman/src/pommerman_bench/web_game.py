@@ -34,6 +34,7 @@ import numpy as np
 
 from .core import Action, GameType, Item, PommermanConfig, PommermanEnv
 from .core.forward_model import forward
+from .core.round_rules import DEFAULT_ROUND_STEPS
 from .metrics import (
     compute_game_metrics,
     project_danger_cells,
@@ -403,9 +404,9 @@ def _extract_step_events(
         if killer is not None and int(killer) != victim and cause == "enemy_bomb":
             seat_stats[int(killer)]["kills"] += 1
         if killer is not None and int(killer) != victim:
-            txt = f"Seat {victim} eliminated by Seat {killer} ({cause.replace('_', ' ')})"
+            txt = f"P{int(victim) + 1} eliminated by P{int(killer) + 1} ({cause.replace('_', ' ')})"
         else:
-            txt = f"Seat {victim} eliminated ({cause.replace('_', ' ')})"
+            txt = f"P{int(victim) + 1} eliminated ({cause.replace('_', ' ')})"
         events.append(
             {
                 "step": step_num,
@@ -433,10 +434,12 @@ class WebGameSession:
         human_seat: int | None = 0,
         timeout_ms: int = 200,
         llm_timeout_s: float = 30.0,
+        rules: str = "arcade",
     ) -> None:
         self.lock = threading.Lock()
         self.env: PommermanEnv | None = None
-        self.config: PommermanConfig = PommermanConfig.from_mode(mode, max_steps=max_steps)
+        self.rules: str = rules
+        self.config: PommermanConfig = PommermanConfig.from_mode(mode, max_steps=max_steps, rules=rules)
         self.mode: str = mode
         self.seed: int = int(seed)
         self.max_steps: int = int(max_steps)
@@ -487,9 +490,14 @@ class WebGameSession:
         seat_specs: Sequence[str] | None = None,
         human_seat: int | None = 0,
         timeout_ms: int | None = None,
+        rules: str | None = None,
     ) -> dict[str, Any]:
         with self.lock:
             self._close_bots()
+            if rules is not None:
+                if rules not in ("arcade", "classic"):
+                    raise ValueError(f"Unsupported rules: {rules!r}")
+                self.rules = rules
             if mode not in ("ffa", "team", "team_radio"):
                 raise ValueError(f"Unsupported mode: {mode!r}")
             self.mode = mode
@@ -527,7 +535,7 @@ class WebGameSession:
                         specs[extra] = "simple"
 
             self.seat_specs = specs
-            self.config = PommermanConfig.from_mode(self.mode, max_steps=self.max_steps)
+            self.config = PommermanConfig.from_mode(self.mode, max_steps=self.max_steps, rules=self.rules)
             self.env = PommermanEnv(config=self.config)
             obs_list = self.env.reset(seed=self.seed)
             self._last_obs = obs_list
@@ -807,6 +815,7 @@ class WebGameSession:
                 "agent_view_size": self.config.agent_view_size,
                 "radio_vocab_size": self.config.radio_vocab_size,
                 "radio_num_words": self.config.radio_num_words,
+                **self.config.round_rule_fields(),
                 "max_blast_strength": self.config.effective_max_blast_strength,
                 "timeout_ms": self.timeout_ms,
             },
@@ -853,6 +862,7 @@ class WebGameSession:
                 "max_steps": int(self.max_steps),
                 "is_partially_observable": bool(self.config.is_partially_observable),
                 "agent_view_size": int(self.config.agent_view_size or 4),
+                **self.config.round_rule_fields(),
             },
             "seed": self.seed,
             "seats": list(self.seat_specs),
@@ -1108,6 +1118,7 @@ def create_web_handler(
                         seat_specs=body.get("seats"),
                         human_seat=body.get("human_seat"),
                         timeout_ms=int(body["timeout_ms"]) if body.get("timeout_ms") else None,
+                        rules=body.get("rules"),
                     )
                     self._send_json({"ok": True, **snap})
                 elif path == "/api/step":
@@ -1293,6 +1304,7 @@ button.good-btn {
   background: #060a12;
   box-shadow: inset 0 0 30px rgba(0,0,0,0.6), 0 10px 28px rgba(0,0,0,0.45);
 }
+#pos-lbl.hurry { color: #fca5a5; font-weight: 800; }
 canvas#board {
   display: block; width: 100%; height: auto; aspect-ratio: 1 / 1;
   cursor: crosshair;
@@ -1576,6 +1588,13 @@ pre.trace-pre {
         <div class="field">
           <label for="cfg-max-steps">Max Steps</label>
           <input type="number" id="cfg-max-steps" value="400" min="20" max="2000" step="20">
+        </div>
+        <div class="field">
+          <label for="cfg-rules">Rules</label>
+          <select id="cfg-rules">
+            <option value="arcade">Arcade (2:00 + Hurry Up)</option>
+            <option value="classic">Classic Pommerman</option>
+          </select>
         </div>
       </div>
 
@@ -1963,8 +1982,9 @@ __SUPER_BOMBERMAN_GFX__
       }
     }
 
+    const rules = $('cfg-rules').value;
     const res = await apiPost('/api/new', {
-      mode, seed, max_steps: maxSteps, human_seat: humanSeat, seats
+      mode, seed, max_steps: maxSteps, human_seat: humanSeat, seats, rules
     });
     if (res.ok) {
       applyLiveSnapshot(res);
@@ -2252,7 +2272,11 @@ __SUPER_BOMBERMAN_GFX__
     const scrub = $('scrubber');
     scrub.max = Math.max(0, nFrames - 1);
     scrub.value = Math.min(viewFrameIdx, Math.max(0, nFrames - 1));
-    $('pos-lbl').textContent = frame ? `Step ${frame.step} / ${cfg.max_steps} (frame ${frame.k}/${Math.max(0, nFrames - 1)})` : 'Step 0';
+    const clockTxt = frame ? roundClockLabel(cfg, frame.step) : '';
+    $('pos-lbl').textContent = frame
+      ? `${clockTxt ? clockTxt + ' · ' : ''}Step ${frame.step} / ${cfg.max_steps} (frame ${frame.k}/${Math.max(0, nFrames - 1)})`
+      : 'Step 0';
+    $('pos-lbl').classList.toggle('hurry', Boolean(clockTxt && clockTxt.includes('HURRY')));
 
     // Game-over banner
     const banner = $('gameover-banner');
@@ -2683,9 +2707,13 @@ __SUPER_BOMBERMAN_GFX__
         }
         sel.value = s;
       }
+      $('cfg-rules').value = (snap.config && snap.config.rules) || 'classic';
       if (snap.human_seat === null) setAppMode('spectate');
       applyLiveSnapshot(snap);
     }
+    $('cfg-rules').addEventListener('change', () => {
+      $('cfg-max-steps').value = $('cfg-rules').value === 'arcade' ? __ARCADE_STEPS__ : 400;
+    });
     requestAnimationFrame(animate);
   })();
 })();
@@ -2697,7 +2725,9 @@ __SUPER_BOMBERMAN_GFX__
 
 def render_web_app_html() -> str:
     """Return the self-contained HTML for the live Pommerman Web Game & Viewer."""
-    return _WEB_GAME_HTML.replace("__SUPER_BOMBERMAN_GFX__", SUPER_BOMBERMAN_RENDERER_JS)
+    return _WEB_GAME_HTML.replace("__SUPER_BOMBERMAN_GFX__", SUPER_BOMBERMAN_RENDERER_JS).replace(
+        "__ARCADE_STEPS__", str(DEFAULT_ROUND_STEPS)
+    )
 
 
 def start_web_server(
@@ -2749,7 +2779,18 @@ def main(argv: list[str] | None = None) -> int:
         help="Initial game mode (default: team)",
     )
     parser.add_argument("--seed", type=int, default=0, help="Initial random seed")
-    parser.add_argument("--max-steps", type=int, default=400, help="Max steps per match")
+    parser.add_argument(
+        "--rules",
+        choices=["arcade", "classic"],
+        default="arcade",
+        help="arcade = 2:00 round clock + Hurry Up! arena collapse at 0:30 left (default); classic = upstream rules",
+    )
+    parser.add_argument(
+        "--max-steps",
+        type=int,
+        default=None,
+        help=f"Steps per round (default: {DEFAULT_ROUND_STEPS} for arcade = 2:00; 400 for classic)",
+    )
     parser.add_argument(
         "--seats",
         default=None,
@@ -2781,6 +2822,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--open", action="store_true", help="Open browser automatically")
     args = parser.parse_args(argv)
+    if args.max_steps is None:
+        args.max_steps = DEFAULT_ROUND_STEPS if args.rules == "arcade" else 400
 
     seat_specs = [s.strip() for s in args.seats.split(",")] if args.seats else None
     human_seat = None if args.spectate else args.human_seat
@@ -2794,6 +2837,7 @@ def main(argv: list[str] | None = None) -> int:
         max_steps=args.max_steps,
         seat_specs=seat_specs,
         human_seat=human_seat,
+        rules=args.rules,
     )
     replay_dirs = _default_replay_dirs() + [Path(d) for d in args.replay_dir]
     export_dir = args.export_dir or (Path(__file__).resolve().parents[2] / ".scratch" / "web_matches")

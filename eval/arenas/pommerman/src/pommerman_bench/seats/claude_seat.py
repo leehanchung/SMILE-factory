@@ -12,6 +12,7 @@ import time
 from typing import Callable
 
 from .llm_seat import LLMProvider, LLMResponse, LLMSeat
+from .protocol import DEFAULT_LIVE_EFFORT
 
 
 class ClaudeCLIProvider(LLMProvider):
@@ -25,9 +26,11 @@ class ClaudeCLIProvider(LLMProvider):
         *,
         claude_bin: str = "claude",
         runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+        effort: str = DEFAULT_LIVE_EFFORT,
     ) -> None:
         super().__init__(model=model)
         self.claude_bin = claude_bin
+        self.effort = effort
         self._runner = runner or subprocess.run
 
     def has_credentials(self) -> bool:
@@ -40,6 +43,8 @@ class ClaudeCLIProvider(LLMProvider):
             user_prompt,
             "--model",
             self.model,
+            "--effort",
+            self.effort,
             "--system-prompt",
             system_prompt,
             "--output-format",

@@ -17,7 +17,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from . import characters, constants, utility
+from . import characters, constants, round_rules, utility
 
 
 @dataclass
@@ -38,6 +38,10 @@ class GameState:
     max_blast_strength: int = 4
     radio_vocab_size: int = constants.RADIO_VOCAB_SIZE
     radio_num_words: int = constants.RADIO_NUM_WORDS
+    # Optional arcade round rules (see round_rules.py); None = classic Pommerman.
+    hurry_up_step: int | None = None
+    hurry_up_rings: int = 0
+    round_seconds: float | None = None
     radio_from_agent: dict[constants.Item, tuple[int, ...]] = field(
         default_factory=lambda: {
             constants.Item.Agent0: (0, 0),
@@ -68,6 +72,9 @@ class GameState:
             max_blast_strength=self.max_blast_strength,
             radio_vocab_size=self.radio_vocab_size,
             radio_num_words=self.radio_num_words,
+            hurry_up_step=self.hurry_up_step,
+            hurry_up_rings=self.hurry_up_rings,
+            round_seconds=self.round_seconds,
             radio_from_agent=dict(self.radio_from_agent),
         )
 
@@ -102,6 +109,9 @@ class GameState:
         max_blast_strength: int | None = None,
         radio_vocab_size: int = constants.RADIO_VOCAB_SIZE,
         radio_num_words: int = constants.RADIO_NUM_WORDS,
+        hurry_up_step: int | None = None,
+        hurry_up_rings: int = 0,
+        round_seconds: float | None = None,
     ) -> GameState:
         board = np.array(data["board"], dtype=np.uint8)
         board_size = len(board)
@@ -171,6 +181,9 @@ class GameState:
             max_blast_strength=mbs,
             radio_vocab_size=radio_vocab_size,
             radio_num_words=radio_num_words,
+            hurry_up_step=hurry_up_step,
+            hurry_up_rings=hurry_up_rings,
+            round_seconds=round_seconds,
             radio_from_agent=radio_from_agent,
         )
 
@@ -753,6 +766,7 @@ def forward(
         max_blast_strength=nxt.max_blast_strength,
     )
     nxt.step_count += 1
+    round_rules.apply_collapse(nxt)
     done = ForwardModel.get_done(
         nxt.agents, nxt.step_count, nxt.max_steps, nxt.game_type, training_agent
     )
@@ -767,6 +781,7 @@ def forward(
         step_count=nxt.step_count,
         radio_from_agent=nxt.radio_from_agent,
     )
+    round_rules.annotate_observations(obs, nxt)
     rewards = ForwardModel.get_rewards(
         nxt.agents, nxt.game_type, nxt.step_count, nxt.max_steps
     )

@@ -13,6 +13,7 @@ from typing import Any, Callable
 import uuid
 
 from .llm_seat import LLMProvider, LLMResponse, LLMSeat
+from .protocol import DEFAULT_LIVE_EFFORT
 
 DEFAULT_AGY_ASK_LIST: list[str] = [
     "rm",
@@ -94,9 +95,11 @@ class AgyProvider(LLMProvider):
         settings: dict[str, Any] | None = None,
         runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
         cleanup_cwd: bool = True,
+        effort: str = DEFAULT_LIVE_EFFORT,
     ) -> None:
         super().__init__(model=model)
         self.agy_bin = agy_bin
+        self.effort = effort
         self.cwd_root = Path(cwd_root) if cwd_root is not None else _default_agy_cwd_root()
         self.settings = settings if settings is not None else default_agy_settings()
         self._runner = runner or subprocess.run
@@ -112,6 +115,8 @@ class AgyProvider(LLMProvider):
             prompt,
             "--model",
             self.model,
+            "--effort",
+            self.effort,
             "--output-format",
             "json",
             "--sandbox",

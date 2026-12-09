@@ -856,6 +856,7 @@ class PommermanMatch:
                 "agent_view_size": self.env_config.agent_view_size,
                 "radio_vocab_size": self.env_config.radio_vocab_size,
                 "radio_num_words": self.env_config.radio_num_words,
+                **self.env_config.round_rule_fields(),
                 "max_blast_strength": self.env_config.effective_max_blast_strength,
                 "timeout_ms": int((self.step_timeout_s or 0) * 1000) if self.step_timeout_s else 0,
             },

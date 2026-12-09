@@ -267,6 +267,7 @@ def run_match_with_traces(
             "radio_num_words": config.radio_num_words,
             "max_blast_strength": config.effective_max_blast_strength,
             "timeout_ms": timeout_ms,
+            **config.round_rule_fields(),
         },
         "seats": [s.spec for s in seats],
         "seed": seed,
@@ -330,17 +331,7 @@ def replay_game(
     verify_digests: bool = True,
 ) -> list[GameState]:
     """Deterministically replay a logged game step-by-step without re-running agents."""
-    cfg_d = game_log["config"]
-    config = PommermanConfig.from_mode(
-        cfg_d["mode"],
-        board_size=cfg_d.get("board_size", 11),
-        max_steps=cfg_d.get("max_steps", 800),
-        is_partially_observable=cfg_d.get("is_partially_observable", True),
-        agent_view_size=cfg_d.get("agent_view_size", 4),
-        radio_vocab_size=cfg_d.get("radio_vocab_size", 8),
-        radio_num_words=cfg_d.get("radio_num_words", 2),
-        max_blast_strength=cfg_d.get("max_blast_strength"),
-    )
+    config = PommermanConfig.from_log_dict(game_log["config"])
     env = PommermanEnv(config=config)
     env.reset(init_state=game_log["init_state"])
     if verify_digests and "init_digest" in game_log:

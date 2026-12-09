@@ -30,6 +30,7 @@ from typing import Any, Callable, Sequence
 import uuid
 
 from ..core import PommermanConfig
+from ..core.round_rules import DEFAULT_ROUND_STEPS
 from ..runner import run_match_with_traces
 from ..seats import LLMSeat, make_seat
 from ..seats.protocol import deserialize_obs
@@ -142,6 +143,7 @@ def run_direct_arena(
     mode: str = "ffa",
     seed: int = 0,
     max_steps: int = 800,
+    rules: str = "classic",
     out_dir: str | Path,
     match_id: str | None = None,
     concurrency: int = 4,
@@ -156,7 +158,7 @@ def run_direct_arena(
         raise ValueError(f"Expected 4 seats, got {len(seat_specs)}")
     mid = match_id or f"{mode}_seed{seed}_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}"
     archive_dir = Path(out_dir) / f"match_{mid}"
-    env_cfg = PommermanConfig.from_mode(mode, max_steps=max_steps)
+    env_cfg = PommermanConfig.from_mode(mode, max_steps=max_steps, rules=rules)
 
     seats = [
         make_seat(
@@ -199,6 +201,7 @@ def run_rendezvous_arena(
     mode: str = "ffa",
     seed: int = 0,
     max_steps: int = 60,
+    rules: str = "classic",
     out_dir: str | Path,
     match_id: str | None = None,
     external_seats: Sequence[int] | None = None,
@@ -236,6 +239,7 @@ def run_rendezvous_arena(
         seat_labels=list(seat_specs),
         step_timeout_s=step_timeout_s,
     )
+    match_spec.setdefault("engine_overrides", {})["rules"] = rules
     (state_dir / "task.json").write_text(json.dumps(match_spec, indent=2), encoding="utf-8")
 
     match = PommermanMatch(match_spec, state_dir, resume=False)
@@ -244,7 +248,7 @@ def run_rendezvous_arena(
 
     srv = start_server(listen_addr, match, admin=False, tick_interval_s=0.1)
     admin_srv = start_server(admin_addr, match, admin=True, tick_interval_s=None)
-    env_cfg = PommermanConfig.from_mode(mode, max_steps=max_steps)
+    env_cfg = PommermanConfig.from_mode(mode, max_steps=max_steps, rules=rules)
 
     try:
         with ThreadPoolExecutor(max_workers=max(1, len(ext))) as pool:
@@ -360,6 +364,7 @@ def run_benchflow_arena(
     mode: str = "ffa",
     seed: int = 0,
     max_steps: int = 60,
+    rules: str = "classic",
     out_dir: str | Path,
     match_id: str | None = None,
     step_timeout_s: float = 90.0,
@@ -409,6 +414,7 @@ def run_benchflow_arena(
         seat_labels=list(seat_specs),
         step_timeout_s=step_timeout_s,
     )
+    match_spec.setdefault("engine_overrides", {})["rules"] = rules
     (state_dir / "task.json").write_text(json.dumps(match_spec, indent=2), encoding="utf-8")
 
     match = PommermanMatch(match_spec, state_dir, resume=False)
@@ -506,7 +512,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--mode", default="ffa", choices=["ffa", "team", "team_radio"])
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--max-steps", type=int, default=200)
+    ap.add_argument(
+        "--rules",
+        choices=["arcade", "classic"],
+        default="arcade",
+        help="arcade = 2:00 round clock + Hurry Up! arena collapse at 0:30 left (default); "
+        "classic = upstream Pommerman rules.",
+    )
+    ap.add_argument(
+        "--max-steps",
+        type=int,
+        default=None,
+        help=f"Round length in steps (default: {DEFAULT_ROUND_STEPS} for arcade = 2:00; 200 for classic).",
+    )
     ap.add_argument("--match-id", default=None)
     ap.add_argument("--out", default=".scratch/arena", help="Output parent directory for match_<id>/")
     ap.add_argument(
@@ -531,6 +549,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Exit 0 cleanly if a direct LLM/CLI seat lacks credentials.",
     )
     args = ap.parse_args(argv)
+    if args.max_steps is None:
+        args.max_steps = DEFAULT_ROUND_STEPS if args.rules == "arcade" else 200
 
     seat_specs = [s.strip() for s in args.seats.split(",") if s.strip()]
     if len(seat_specs) != 4:
@@ -560,6 +580,7 @@ def main(argv: list[str] | None = None) -> int:
             mode=args.mode,
             seed=args.seed,
             max_steps=args.max_steps,
+            rules=args.rules,
             out_dir=args.out,
             match_id=args.match_id,
             concurrency=args.concurrency,
@@ -575,6 +596,7 @@ def main(argv: list[str] | None = None) -> int:
             mode=args.mode,
             seed=args.seed,
             max_steps=args.max_steps,
+            rules=args.rules,
             out_dir=args.out,
             match_id=args.match_id,
             step_timeout_s=args.step_timeout_s,
@@ -591,6 +613,7 @@ def main(argv: list[str] | None = None) -> int:
             mode=args.mode,
             seed=args.seed,
             max_steps=args.max_steps,
+            rules=args.rules,
             out_dir=args.out,
             match_id=args.match_id,
             step_timeout_s=args.step_timeout_s,

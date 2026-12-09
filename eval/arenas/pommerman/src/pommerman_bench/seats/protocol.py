@@ -47,6 +47,11 @@ class SeatAction:
         return move
 
 
+# Live play runs every model seat at its lowest reasoning effort: one move per call,
+# so latency and cost matter far more than deliberation depth.
+DEFAULT_LIVE_EFFORT = "low"
+
+
 def serialize_obs(obs: dict[str, Any]) -> dict[str, Any]:
     """Convert an engine observation dict into pure JSON-serializable primitives."""
     teammate = obs["teammate"]
@@ -73,7 +78,20 @@ def serialize_obs(obs: dict[str, Any]) -> dict[str, Any]:
     }
     if "message" in obs:
         out["message"] = [int(m) for m in obs["message"]]
+    _copy_round_fields(obs, out)
     return out
+
+
+_ROUND_KEYS = ("steps_left", "time_left_s", "hurry_up", "hurry_up_in")
+
+
+def _copy_round_fields(src: dict[str, Any], dst: dict[str, Any]) -> None:
+    """Pass arcade round-rule keys (clock + collapse preview) through unchanged."""
+    for key in _ROUND_KEYS:
+        if key in src:
+            dst[key] = src[key]
+    if "collapse_next" in src:
+        dst["collapse_next"] = [[int(v) for v in t] for t in src["collapse_next"]]
 
 
 def deserialize_obs(data: dict[str, Any]) -> dict[str, Any]:
@@ -96,6 +114,7 @@ def deserialize_obs(data: dict[str, Any]) -> dict[str, Any]:
     }
     if "message" in data:
         out["message"] = tuple(int(m) for m in data["message"])
+    _copy_round_fields(data, out)
     return out
 
 

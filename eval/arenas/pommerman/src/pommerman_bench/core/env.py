@@ -14,7 +14,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from . import characters, constants, forward_model, utility
+from . import characters, constants, forward_model, round_rules, utility
 
 
 @dataclass(frozen=True)
@@ -32,6 +32,26 @@ class PommermanConfig:
     radio_vocab_size: int = constants.RADIO_VOCAB_SIZE
     radio_num_words: int = constants.RADIO_NUM_WORDS
     max_blast_strength: int | None = None  # Defaults to agent_view_size or 10 (upstream v0.py:188)
+    # Optional arcade round rules (round clock + "Hurry Up!" arena collapse).
+    # None keeps classic Pommerman. See core/round_rules.py.
+    hurry_up_step: int | None = None
+    hurry_up_rings: int = round_rules.DEFAULT_HURRY_UP_RINGS
+    round_seconds: float | None = None
+
+    @property
+    def arcade(self) -> bool:
+        return self.hurry_up_step is not None
+
+    def round_rule_fields(self) -> dict[str, Any]:
+        """Config keys to persist in game logs (empty for classic rules)."""
+        if self.hurry_up_step is None:
+            return {}
+        return {
+            "rules": "arcade",
+            "hurry_up_step": self.hurry_up_step,
+            "hurry_up_rings": self.hurry_up_rings,
+            "round_seconds": self.round_seconds,
+        }
 
     @property
     def effective_max_blast_strength(self) -> int:
@@ -62,8 +82,35 @@ class PommermanConfig:
             }
         else:
             raise ValueError(f"Unknown Pommerman mode: {mode!r} (expected ffa, team, or team_radio)")
+        rules = str(overrides.pop("rules", None) or "classic").lower()
+        if rules == "arcade":
+            steps = int(overrides.get("max_steps") or round_rules.DEFAULT_ROUND_STEPS)
+            base["max_steps"] = steps
+            base["round_seconds"] = round_rules.DEFAULT_ROUND_SECONDS
+            base["hurry_up_step"] = int(steps * round_rules.DEFAULT_HURRY_UP_FRACTION)
+        elif rules != "classic":
+            raise ValueError(f"Unknown rules: {rules!r} (expected classic or arcade)")
         base.update(overrides)
         return cls(**base)
+
+    @classmethod
+    def from_log_dict(cls, cfg: dict[str, Any]) -> PommermanConfig:
+        """Rebuild a config from a game log's `config` block (classic or arcade)."""
+        overrides: dict[str, Any] = {
+            "board_size": cfg.get("board_size", 11),
+            "max_steps": cfg.get("max_steps", 800),
+            "is_partially_observable": cfg.get("is_partially_observable", True),
+            "agent_view_size": cfg.get("agent_view_size", 4),
+            "radio_vocab_size": cfg.get("radio_vocab_size", 8),
+            "radio_num_words": cfg.get("radio_num_words", 2),
+            "max_blast_strength": cfg.get("max_blast_strength"),
+        }
+        if cfg.get("hurry_up_step") is not None:
+            overrides["hurry_up_step"] = int(cfg["hurry_up_step"])
+            overrides["hurry_up_rings"] = int(cfg.get("hurry_up_rings", round_rules.DEFAULT_HURRY_UP_RINGS))
+            if cfg.get("round_seconds") is not None:
+                overrides["round_seconds"] = float(cfg["round_seconds"])
+        return cls.from_mode(cfg["mode"], **overrides)
 
 
 class PommermanEnv:
@@ -111,6 +158,7 @@ class PommermanEnv:
                     max_blast_strength=self.config.effective_max_blast_strength,
                     radio_vocab_size=self.config.radio_vocab_size,
                     radio_num_words=self.config.radio_num_words,
+                    **self._round_state_kwargs(),
                 )
             return self.get_observations()
 
@@ -151,12 +199,22 @@ class PommermanEnv:
             radio_vocab_size=self.config.radio_vocab_size,
             radio_num_words=self.config.radio_num_words,
             radio_from_agent=radio_from_agent,
+            **self._round_state_kwargs(),
         )
         return self.get_observations()
 
+    def _round_state_kwargs(self) -> dict[str, Any]:
+        if self.config.hurry_up_step is None:
+            return {}
+        return {
+            "hurry_up_step": self.config.hurry_up_step,
+            "hurry_up_rings": self.config.hurry_up_rings,
+            "round_seconds": self.config.round_seconds,
+        }
+
     def get_observations(self) -> list[dict[str, Any]]:
         st = self.state
-        return self.model.get_observations(
+        obs = self.model.get_observations(
             st.board,
             st.agents,
             st.bombs,
@@ -167,6 +225,8 @@ class PommermanEnv:
             step_count=st.step_count,
             radio_from_agent=st.radio_from_agent,
         )
+        round_rules.annotate_observations(obs, st)
+        return obs
 
     def step(
         self,
@@ -206,8 +266,9 @@ class PommermanEnv:
             max_blast_strength=st.max_blast_strength,
             step_events=events,
         )
-        self.last_step_events = events
         st.step_count += 1
+        round_rules.apply_collapse(st, events)
+        self.last_step_events = events
 
         done = self.model.get_done(
             st.agents, st.step_count, st.max_steps, st.game_type, self.training_agent
