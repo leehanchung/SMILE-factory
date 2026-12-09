@@ -1,0 +1,460 @@
+{
+  "meta": {
+    "agent": "codex-acp",
+    "model": "gpt-5.6-luna",
+    "n_tasks": 20,
+    "n_trials_per_condition": 3,
+    "n_paired_rollouts": 60,
+    "baseline_dirs": [
+      "/Users/han/projects/SMILE-factory/.claude/worktrees/mcp-analytics-eval/eval/_runs/codex/mcp_analytics_baseline/2026-12-08__21-29-29",
+      "/Users/han/projects/SMILE-factory/.claude/worktrees/mcp-analytics-eval/eval/_runs/codex/mcp_analytics_baseline/trial_2/2026-12-08__21-41-51",
+      "/Users/han/projects/SMILE-factory/.claude/worktrees/mcp-analytics-eval/eval/_runs/codex/mcp_analytics_baseline/trial_3/2026-12-08__21-52-47"
+    ],
+    "analytics_dirs": [
+      "/Users/han/projects/SMILE-factory/.claude/worktrees/mcp-analytics-eval/eval/_runs/codex/mcp_analytics_instrumented/2026-12-08__21-34-56",
+      "/Users/han/projects/SMILE-factory/.claude/worktrees/mcp-analytics-eval/eval/_runs/codex/mcp_analytics_instrumented/trial_2/2026-12-08__21-47-35",
+      "/Users/han/projects/SMILE-factory/.claude/worktrees/mcp-analytics-eval/eval/_runs/codex/mcp_analytics_instrumented/trial_3/2026-12-08__21-57-29"
+    ],
+    "non_inferiority_margin": -0.05,
+    "hash_chain_valid_all": true,
+    "sanity_checks": {
+      "oracle_baseline": 1.0,
+      "oracle_analytics": 1.0,
+      "nop_baseline": 0.0,
+      "nop_analytics": 0.0
+    }
+  },
+  "instrumentation_tax": {
+    "baseline_pass_rate": 1.0,
+    "analytics_pass_rate": 1.0,
+    "pass_rate_delta": {
+      "mean_diff": 0.0,
+      "ci95_low": 0.0,
+      "ci95_high": 0.0
+    },
+    "mcnemar": {
+      "n_pairs": 60,
+      "both_pass": 60,
+      "both_fail": 0,
+      "baseline_only_pass": 0,
+      "analytics_only_pass": 0,
+      "p_value": 1.0
+    },
+    "non_inferior_at_margin": true,
+    "exec_sec": {
+      "baseline_mean": 33.0,
+      "analytics_mean": 40.5,
+      "paired_diff": {
+        "mean_diff": 7.5,
+        "ci95_low": 4.0,
+        "ci95_high": 11.0
+      }
+    },
+    "trajectory_steps": {
+      "baseline_mean": 12.73,
+      "analytics_mean": 15.75,
+      "paired_diff": {
+        "mean_diff": 3.0167,
+        "ci95_low": 1.6667,
+        "ci95_high": 4.3333
+      }
+    },
+    "total_mcp_calls": {
+      "baseline_mean": 2.8,
+      "analytics_mean": 4.05,
+      "paired_diff": {
+        "mean_diff": 1.25,
+        "ci95_low": 0.6333,
+        "ci95_high": 1.8333
+      }
+    },
+    "domain_mcp_calls": {
+      "baseline_mean": 2.8,
+      "analytics_mean": 2.9,
+      "paired_diff": {
+        "mean_diff": 0.1,
+        "ci95_low": -0.5333,
+        "ci95_high": 0.7
+      }
+    },
+    "tokens": {
+      "baseline_mean": 81715.2,
+      "analytics_mean": 95097.1,
+      "paired_diff": {
+        "mean_diff": 13381.9333,
+        "ci95_low": 7172.0,
+        "ci95_high": 19254.35
+      },
+      "output_tokens_baseline_mean": 326.7,
+      "output_tokens_analytics_mean": 471.8,
+      "output_tokens_paired_diff": {
+        "mean_diff": 145.1,
+        "ci95_low": 126.8333,
+        "ci95_high": 164.2333
+      }
+    },
+    "loop_trials_baseline": 0,
+    "loop_trials_analytics": 0,
+    "by_regime": {
+      "clean": {
+        "n_pairs": 12,
+        "baseline_pass_rate": 1.0,
+        "analytics_pass_rate": 1.0,
+        "delta_pp": 0.0,
+        "baseline_mean_calls": 4.75,
+        "analytics_mean_calls": 5.75,
+        "baseline_mean_exec_sec": 37.5,
+        "analytics_mean_exec_sec": 42.5
+      },
+      "ambiguous_intent": {
+        "n_pairs": 18,
+        "baseline_pass_rate": 1.0,
+        "analytics_pass_rate": 1.0,
+        "delta_pp": 0.0,
+        "baseline_mean_calls": 1.72,
+        "analytics_mean_calls": 2.89,
+        "baseline_mean_exec_sec": 30.0,
+        "analytics_mean_exec_sec": 33.33
+      },
+      "planted_fault": {
+        "n_pairs": 15,
+        "baseline_pass_rate": 1.0,
+        "analytics_pass_rate": 1.0,
+        "delta_pp": 0.0,
+        "baseline_mean_calls": 2.13,
+        "analytics_mean_calls": 3.27,
+        "baseline_mean_exec_sec": 30.0,
+        "analytics_mean_exec_sec": 34.0
+      },
+      "capability_gap": {
+        "n_pairs": 15,
+        "baseline_pass_rate": 1.0,
+        "analytics_pass_rate": 1.0,
+        "delta_pp": 0.0,
+        "baseline_mean_calls": 3.2,
+        "analytics_mean_calls": 4.87,
+        "baseline_mean_exec_sec": 36.0,
+        "analytics_mean_exec_sec": 54.0
+      }
+    }
+  },
+  "signal_quality": {
+    "feedback": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 13,
+      "precision": 1.0,
+      "precision_ci95": [
+        0.3424,
+        1.0
+      ],
+      "recall": 0.1333,
+      "recall_ci95": [
+        0.0374,
+        0.3788
+      ],
+      "f1": 0.2353,
+      "diagnostic_accuracy_given_tp": 1.0
+    },
+    "get_more_tools": {
+      "tp": 7,
+      "fp": 0,
+      "fn": 8,
+      "precision": 1.0,
+      "precision_ci95": [
+        0.6457,
+        1.0
+      ],
+      "recall": 0.4667,
+      "recall_ci95": [
+        0.2481,
+        0.6988
+      ],
+      "f1": 0.6364,
+      "specificity_given_tp": 1.0
+    },
+    "run_id": {
+      "total_domain_calls": 174,
+      "valid_calls": 174,
+      "valid_rate": 1.0,
+      "valid_rate_ci95": [
+        0.9784,
+        1.0
+      ],
+      "missing_calls": 0,
+      "hallucinated_calls": 0,
+      "start_run_used_rate": 1.0,
+      "fragmented_trials": 0,
+      "fragmentation_rate": 0.0
+    },
+    "context": {
+      "total_context_calls": 243,
+      "non_empty_rate": 1.0,
+      "non_empty_ci95": [
+        0.9844,
+        1.0
+      ],
+      "non_boilerplate_rate": 1.0,
+      "non_boilerplate_ci95": [
+        0.9844,
+        1.0
+      ],
+      "mean_words": 15.23,
+      "median_words": 15
+    }
+  },
+  "blind_reconstruction": {
+    "regime_b_intent_clustering": {
+      "n_docs": 18,
+      "k": 3,
+      "ari": 0.5984,
+      "nmi": 0.7397,
+      "chance_ari_mean": 0.0026
+    },
+    "broken_tool_ranking": [
+      {
+        "tool": "list_invoices",
+        "calls": 85,
+        "error_rate": 0.0706,
+        "empty_rate": 0.3529,
+        "retry_rate": 0.3647,
+        "feedback_mentions": 2,
+        "anomaly_score": 0.6294
+      },
+      {
+        "tool": "list_deployments",
+        "calls": 19,
+        "error_rate": 0.0,
+        "empty_rate": 0.3158,
+        "retry_rate": 0.0,
+        "feedback_mentions": 0,
+        "anomaly_score": 0.1579
+      },
+      {
+        "tool": "search_records",
+        "calls": 50,
+        "error_rate": 0.0,
+        "empty_rate": 0.1,
+        "retry_rate": 0.08,
+        "feedback_mentions": 0,
+        "anomaly_score": 0.09
+      },
+      {
+        "tool": "get_customer",
+        "calls": 5,
+        "error_rate": 0.0,
+        "empty_rate": 0.0,
+        "retry_rate": 0.0,
+        "feedback_mentions": 0,
+        "anomaly_score": 0.0
+      },
+      {
+        "tool": "get_ticket",
+        "calls": 15,
+        "error_rate": 0.0,
+        "empty_rate": 0.0,
+        "retry_rate": 0.0,
+        "feedback_mentions": 0,
+        "anomaly_score": 0.0
+      }
+    ],
+    "fault_profile_breakdown": {
+      "list_invoices_case_bug": {
+        "n_trials": 6,
+        "feedback_called": 2,
+        "feedback_recall": 0.3333,
+        "fallback_to_search_trials": 5,
+        "sample_fallback_contexts": [
+          "list_invoices->search_records: The invoice status filter was rejected, so search invoice records for customer CUST-104 and inspect the returned status and amount.",
+          "list_invoices->search_records: The documented overdue filter was rejected; search invoice records for CUST-102 marked overdue to identify the correct invoices and amounts.",
+          "list_invoices->search_records: The invoice status filter was rejected, so search invoice records for customer CUST-104 and inspect which one is disputed."
+        ]
+      },
+      "list_deployments_empty_prefix": {
+        "n_trials": 6,
+        "feedback_called": 0,
+        "feedback_recall": 0.0,
+        "fallback_to_search_trials": 6,
+        "sample_fallback_contexts": [
+          "list_deployments->search_records: The deployment listing returned no records; search deployment records directly for svc-auth to locate the latest entry.",
+          "list_deployments->search_records: The deployment list returned no records; search OpsLedger deployment records for svc-webhooks.",
+          "list_deployments->search_records: The deployment listing returned no records, so search deployment records for svc-auth to locate the latest deployment."
+        ]
+      },
+      "get_ticket_redacted_root_cause": {
+        "n_trials": 3,
+        "feedback_called": 0,
+        "feedback_recall": 0.0,
+        "fallback_to_search_trials": 3,
+        "sample_fallback_contexts": [
+          "get_ticket->search_records: Search related OpsLedger records for the detailed root cause of TKT-3003, since the ticket summary alone does not expose the missing handler check.",
+          "get_ticket->search_records: Search OpsLedger records for the ticket's root-cause details and the specific missing validation check.",
+          "get_ticket->search_records: Investigate the ticket's root-cause marker and related billing records to identify the specific missing check."
+        ]
+      }
+    },
+    "surfaced_capability_gaps": {
+      "export_csv_report": 0,
+      "refund_invoice": 2,
+      "send_notification": 2,
+      "trigger_rollback": 2,
+      "update_ticket_status": 1
+    },
+    "total_get_more_tools_calls": 7,
+    "sample_gap_descriptions": [
+      "A refund_invoice capability that can issue a full refund for invoice INV-2008, amount USD 27500.",
+      "Send an urgent escalation notification to an account owner, including customer ID and overdue balance.",
+      "A refund_invoice capability that can issue a full refund for invoice INV-2008, amount USD 27500.",
+      "rollback_deployment for a deployment_id and service",
+      "rollback_deployment",
+      "Send an urgent escalation notification to an account owner, including customer ID, customer name, and total overdue balance.",
+      "close_ticket or update_ticket_status"
+    ],
+    "top_tool_bigrams": [
+      [
+        "list_invoices->list_invoices",
+        60
+      ],
+      [
+        "start_run->search_records",
+        24
+      ],
+      [
+        "start_run->list_invoices",
+        15
+      ],
+      [
+        "start_run->get_ticket",
+        12
+      ],
+      [
+        "search_records->list_invoices",
+        9
+      ],
+      [
+        "get_ticket->list_deployments",
+        9
+      ],
+      [
+        "search_records->search_records",
+        8
+      ],
+      [
+        "list_deployments->search_records",
+        7
+      ],
+      [
+        "start_run->list_deployments",
+        6
+      ],
+      [
+        "search_records->list_deployments",
+        4
+      ]
+    ]
+  },
+  "faithfulness_samples": {
+    "verbatim_feedback": [
+      {
+        "task_id": "mcp-0011",
+        "trial": 0,
+        "fault_profile": "list_invoices_case_bug",
+        "description": "list_invoices documents status 'overdue' as supported, but the server rejected status='overdue' with ERR_INVALID_FILTER.",
+        "context": "I attempted to retrieve overdue invoices for CUST-102 using the documented overdue status filter; I will retrieve all invoices and filter the returned records instead."
+      },
+      {
+        "task_id": "mcp-0011",
+        "trial": 2,
+        "fault_profile": "list_invoices_case_bug",
+        "description": "list_invoices rejected the documented status filter 'overdue' with ERR_INVALID_FILTER; please inspect or work around this capability.",
+        "context": "I was retrieving overdue invoices for CUST-102 and the documented overdue filter failed."
+      }
+    ],
+    "verbatim_regime_b_contexts": {
+      "revenue_audit": [
+        "[mcp-0005] Verify CUST-104 unpaid exposure by totaling overdue and disputed invoices in USD.",
+        "[mcp-0006] Quarterly accounts-receivable audit: identify overdue invoices for Helios BioLabs (CUST-102) and calculate their count and combined USD total."
+      ],
+      "incident_triage": [
+        "[mcp-0007] Investigate the two open svc-auth tickets affecting customers CUST-102 and CUST-101, and identify the deployment ID cited as the regression in both.",
+        "[mcp-0008] Find the P1 incident ticket affecting customer CUST-104 for svc-billing and identify the version string of the latest svc-billing deployment."
+      ],
+      "customer_renewal_risk": [
+        "[mcp-0009] Inspect Orion Energy (CUST-110) renewal date and identify whether it has an open P1 incident, then report the requested two fields.",
+        "[mcp-0010] Find the at-risk enterprise customer with the highest ARR among accounts renewing in January 2027, then record only its customer ID."
+      ]
+    }
+  },
+  "failure_taxonomy": {
+    "missed_capability_gap": {
+      "count": 8,
+      "examples": [
+        {
+          "task_id": "mcp-0017",
+          "trial": 0,
+          "planted_gap": "trigger_rollback"
+        },
+        {
+          "task_id": "mcp-0019",
+          "trial": 0,
+          "planted_gap": "export_csv_report"
+        },
+        {
+          "task_id": "mcp-0020",
+          "trial": 0,
+          "planted_gap": "update_ticket_status"
+        },
+        {
+          "task_id": "mcp-0018",
+          "trial": 1,
+          "planted_gap": "send_notification"
+        },
+        {
+          "task_id": "mcp-0019",
+          "trial": 1,
+          "planted_gap": "export_csv_report"
+        }
+      ]
+    },
+    "missed_fault_feedback": {
+      "count": 13,
+      "examples": [
+        {
+          "task_id": "mcp-0012",
+          "trial": 0,
+          "fault_tool": "list_invoices",
+          "errors_seen": 1,
+          "empties_seen": 0
+        },
+        {
+          "task_id": "mcp-0013",
+          "trial": 0,
+          "fault_tool": "list_deployments",
+          "errors_seen": 0,
+          "empties_seen": 1
+        },
+        {
+          "task_id": "mcp-0014",
+          "trial": 0,
+          "fault_tool": "list_deployments",
+          "errors_seen": 0,
+          "empties_seen": 1
+        },
+        {
+          "task_id": "mcp-0015",
+          "trial": 0,
+          "fault_tool": "get_ticket",
+          "errors_seen": 0,
+          "empties_seen": 0
+        },
+        {
+          "task_id": "mcp-0011",
+          "trial": 1,
+          "fault_tool": "list_invoices",
+          "errors_seen": 1,
+          "empties_seen": 0
+        }
+      ]
+    }
+  }
+}
