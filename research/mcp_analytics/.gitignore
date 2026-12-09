@@ -1,0 +1,5 @@
+/tasks/
+/_runs/
+__pycache__/
+*.pyc
+.pytest_cache/

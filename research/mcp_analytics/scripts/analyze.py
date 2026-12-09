@@ -22,11 +22,13 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SRC_ROOT = PROJECT_ROOT / "src"
+if str(SRC_ROOT) not in sys.path:
+    sys.path.insert(0, str(SRC_ROOT))
 
-from eval.mcp_analytics.metrics import (
+from mcp_analytics.metrics import (
+    GAP_KEYWORDS,
     blind_broken_tool_ranking,
     blind_intent_clustering,
     extract_trial_server_metrics,
@@ -37,7 +39,7 @@ from eval.mcp_analytics.metrics import (
     precision_recall_f1,
     wilson_ci,
 )
-from eval.mcp_analytics.tasks_spec import TASKS
+from mcp_analytics.tasks_spec import TASKS
 
 
 def _load_job_trials(job_dir: Path, trial_idx: int, mode: str) -> dict[str, dict[str, Any]]:
@@ -324,7 +326,6 @@ def analyze_runs(
         if e.get("event_type") == "tool_call" and e.get("tool") == "get_more_tools"
     ]
     planted_gaps = sorted({t.planted_gap for t in TASKS if t.planted_gap})
-    from eval.mcp_analytics.metrics import GAP_KEYWORDS
 
     surfaced_gaps: dict[str, int] = {}
     for g in planted_gaps:
@@ -588,7 +589,7 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
     lines.append("")
     lines.append(
         "> Generated programmatically from raw BenchFlow trajectories and server-side hash-chained "
-        "NDJSON logs (`eval/mcp_analytics/analyze.py`). Zero hand-transcribed metrics."
+        "NDJSON logs (`research/mcp_analytics/scripts/analyze.py`). Zero hand-transcribed metrics."
     )
     lines.append("")
     lines.append("## 1. Experimental Setup & Sanity Verification")
@@ -884,6 +885,7 @@ def main() -> None:
     ap.add_argument("--nop-baseline", type=float, default=None)
     ap.add_argument("--nop-analytics", type=float, default=None)
     ap.add_argument("--out-dir", type=Path, required=True)
+    ap.add_argument("--report-path", type=Path, default=None)
     args = ap.parse_args()
 
     b_dirs = _discover_job_dirs(args.baseline_root, k=args.k)
@@ -899,9 +901,12 @@ def main() -> None:
         model_label=args.model,
     )
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    (args.out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    (args.out_dir / "REPORT.md").write_text(render_markdown_report(summary), encoding="utf-8")
-    print(f"Wrote {args.out_dir / 'summary.json'} and {args.out_dir / 'REPORT.md'}")
+    summary_path = args.out_dir / "summary.json"
+    report_path = args.report_path or (args.out_dir / "REPORT.md")
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    report_path.write_text(render_markdown_report(summary), encoding="utf-8")
+    print(f"Wrote {summary_path} and {report_path}")
 
 
 if __name__ == "__main__":

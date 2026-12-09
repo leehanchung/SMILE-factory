@@ -1,6 +1,6 @@
 # Empirical Evaluation of ACI-First MCP Analytics Primitives
 
-> Generated programmatically from raw BenchFlow trajectories and server-side hash-chained NDJSON logs (`eval/mcp_analytics/analyze.py`). Zero hand-transcribed metrics.
+> Generated programmatically from raw BenchFlow trajectories and server-side hash-chained NDJSON logs (`research/mcp_analytics/scripts/analyze.py`). Zero hand-transcribed metrics.
 
 ## 1. Experimental Setup & Sanity Verification
 

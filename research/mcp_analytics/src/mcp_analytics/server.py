@@ -29,10 +29,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-# Support running both as `python -m eval.mcp_analytics.server` and as a standalone
+# Support running both as `python -m mcp_analytics.server` and as a standalone
 # script `/opt/mcp_server/server.py` inside a BenchFlow Docker sandbox.
 try:
-    from eval.mcp_analytics import dataset
+    from mcp_analytics import dataset
 except ImportError:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import dataset  # type: ignore[no-redef]

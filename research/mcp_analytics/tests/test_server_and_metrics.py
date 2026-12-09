@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from eval.mcp_analytics import dataset
-from eval.mcp_analytics.metrics import (
+from mcp_analytics import dataset
+from mcp_analytics.metrics import (
     blind_broken_tool_ranking,
     blind_intent_clustering,
     extract_trial_server_metrics,
@@ -21,8 +21,8 @@ from eval.mcp_analytics.metrics import (
     verify_hash_chain,
     wilson_ci,
 )
-from eval.mcp_analytics.server import FAULT_PROFILES, OpsLedgerBackend, build_server
-from eval.mcp_analytics.tasks_spec import TASKS
+from mcp_analytics.server import FAULT_PROFILES, OpsLedgerBackend, build_server
+from mcp_analytics.tasks_spec import TASKS
 
 
 # ---------------------------------------------------------------------------
@@ -262,10 +262,16 @@ def test_blind_intent_clustering_and_broken_tool_ranking() -> None:
 
 def test_nop_scores_zero_on_all_tasks(tmp_path: Path) -> None:
     """Verify nop (no answer, no trajectory) scores 0.0 on all 20 tasks in both modes."""
+    import importlib.util
     import subprocess
     import sys
 
-    from eval._tooling.scripts.gen_tasks import MCP_SCORE_PY
+    gen_path = Path(__file__).resolve().parents[1] / "scripts" / "gen_tasks.py"
+    spec_mod = importlib.util.spec_from_file_location("gen_tasks", gen_path)
+    assert spec_mod and spec_mod.loader
+    mod = importlib.util.module_from_spec(spec_mod)
+    spec_mod.loader.exec_module(mod)
+    MCP_SCORE_PY = mod.MCP_SCORE_PY
 
     score_script = tmp_path / "score.py"
     score_script.write_text(MCP_SCORE_PY, encoding="utf-8")

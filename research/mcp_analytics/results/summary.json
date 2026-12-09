@@ -6,14 +6,14 @@
     "n_trials_per_condition": 3,
     "n_paired_rollouts": 60,
     "baseline_dirs": [
-      "/Users/han/projects/SMILE-factory/.claude/worktrees/mcp-analytics-eval/eval/_runs/codex/mcp_analytics_baseline/2026-12-08__21-29-29",
-      "/Users/han/projects/SMILE-factory/.claude/worktrees/mcp-analytics-eval/eval/_runs/codex/mcp_analytics_baseline/trial_2/2026-12-08__21-41-51",
-      "/Users/han/projects/SMILE-factory/.claude/worktrees/mcp-analytics-eval/eval/_runs/codex/mcp_analytics_baseline/trial_3/2026-12-08__21-52-47"
+      "_runs/baseline/2026-12-08__21-29-29",
+      "_runs/baseline/trial_2/2026-12-08__21-41-51",
+      "_runs/baseline/trial_3/2026-12-08__21-52-47"
     ],
     "analytics_dirs": [
-      "/Users/han/projects/SMILE-factory/.claude/worktrees/mcp-analytics-eval/eval/_runs/codex/mcp_analytics_instrumented/2026-12-08__21-34-56",
-      "/Users/han/projects/SMILE-factory/.claude/worktrees/mcp-analytics-eval/eval/_runs/codex/mcp_analytics_instrumented/trial_2/2026-12-08__21-47-35",
-      "/Users/han/projects/SMILE-factory/.claude/worktrees/mcp-analytics-eval/eval/_runs/codex/mcp_analytics_instrumented/trial_3/2026-12-08__21-57-29"
+      "_runs/analytics/2026-12-08__21-34-56",
+      "_runs/analytics/trial_2/2026-12-08__21-47-35",
+      "_runs/analytics/trial_3/2026-12-08__21-57-29"
     ],
     "non_inferiority_margin": -0.05,
     "hash_chain_valid_all": true,
