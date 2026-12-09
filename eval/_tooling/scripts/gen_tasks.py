@@ -291,11 +291,18 @@ def gen_hotpotqa(n: int) -> list[tuple[str, str]]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--benchmark", required=True, choices=["simpleqa", "hotpotqa"])
+    ap.add_argument("--benchmark", required=True, choices=["simpleqa", "hotpotqa", "pommerman"])
     ap.add_argument("--n", type=int, default=50)
     ap.add_argument("--out", type=Path, default=EVAL_ROOT,
                     help="eval root; tasks are written to <out>/benchmarks/<benchmark>/tasks/")
     args = ap.parse_args()
+
+    if args.benchmark == "pommerman":
+        import gen_pommerman_tasks
+
+        created = gen_pommerman_tasks.generate_all(args.out)
+        print(f"Wrote {len(created)} pommerman tasks to {args.out / 'benchmarks' / 'pommerman' / 'tasks'}")
+        return
 
     pairs = gen_simpleqa(args.n) if args.benchmark == "simpleqa" else gen_hotpotqa(args.n)
 
