@@ -39,7 +39,7 @@ eval: build-env
 	  done'
 
 analyze:
-	PYTHONPATH=src python3 scripts/analyze.py \
+	PYTHONPATH=src uv run --with matplotlib --with numpy python3 scripts/analyze.py \
 	  --tasks-dir tasks \
 	  --baseline-root _runs/baseline \
 	  --analytics-root _runs/analytics \
@@ -47,7 +47,8 @@ analyze:
 	  --oracle-baseline 1.0 --oracle-analytics 1.0 \
 	  --nop-baseline 0.0 --nop-analytics 0.0 \
 	  --out-dir results \
-	  --report-path REPORT.md
+	  --report-path REPORT.md \
+	  --figures-dir figures
 
 clean:
 	rm -rf _runs
