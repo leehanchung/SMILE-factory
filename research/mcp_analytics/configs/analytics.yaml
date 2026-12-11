@@ -1,0 +1,6 @@
+tasks_dir: tasks
+agent: codex
+model: gpt-5.6-luna
+sandbox: docker
+concurrency: 5
+base_image_override: opsledger-env:analytics
