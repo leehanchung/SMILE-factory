@@ -3,5 +3,4 @@ agent: codex
 model: gpt-5.6-luna
 sandbox: docker
 concurrency: 5
-agent_env:
-  MCP_ANALYTICS_MODE: analytics
+base_image_override: opsledger-env:analytics

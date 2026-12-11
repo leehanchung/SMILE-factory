@@ -518,20 +518,33 @@ def build_server(
     return mcp, logger, meta
 
 
+DEFAULT_MODE_FILE = Path("/etc/opsledger/mode")
+
+
+def resolve_default_mode(mode_file: Path = DEFAULT_MODE_FILE) -> str:
+    """Read immutable server mode from root-owned environment state file (never agent env)."""
+    if mode_file.exists():
+        val = mode_file.read_text(encoding="utf-8").strip().lower()
+        if val in ("baseline", "analytics"):
+            return val
+    return "analytics"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run OpsLedger mock MCP server over stdio.")
     parser.add_argument(
         "--mode",
         choices=["baseline", "analytics"],
-        default=os.environ.get("MCP_ANALYTICS_MODE", "analytics"),
-        help="Server mode (defaults to $MCP_ANALYTICS_MODE, or 'analytics' if unset).",
+        default=None,
+        help="Server mode (defaults to immutable /etc/opsledger/mode state file).",
     )
     parser.add_argument("--fault-profile", choices=list(FAULT_PROFILES), default="none")
     parser.add_argument("--log-path", type=Path, default=Path("/logs/artifacts/mcp_events.ndjson"))
     args = parser.parse_args()
 
+    mode = args.mode or resolve_default_mode()
     mcp, logger, _ = build_server(
-        mode=args.mode,
+        mode=mode,
         fault_profile=args.fault_profile,
         log_path=args.log_path,
     )

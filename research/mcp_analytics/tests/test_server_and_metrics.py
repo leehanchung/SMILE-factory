@@ -23,7 +23,7 @@ from mcp_analytics.metrics import (
     verify_hash_chain,
     wilson_ci,
 )
-from mcp_analytics.server import FAULT_PROFILES, OpsLedgerBackend, build_server
+from mcp_analytics.server import FAULT_PROFILES, OpsLedgerBackend, build_server, resolve_default_mode
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TASKS_ROOT = PROJECT_ROOT / "tasks"
@@ -304,3 +304,18 @@ def test_nop_scores_zero_on_all_committed_tasks(tmp_path: Path) -> None:
             text=True,
         )
         assert float(proc.stdout.strip()) == 0.0, f"nop passed on {task_dir.name}!"
+
+
+def test_immutable_state_file_and_configs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mode comes strictly from root-owned state file (S axis), never agent_env."""
+    state_file = tmp_path / "mode"
+    state_file.write_text("baseline\n", encoding="utf-8")
+    monkeypatch.setenv("MCP_ANALYTICS_MODE", "analytics")
+    assert resolve_default_mode(state_file) == "baseline"
+
+    base_cfg = (PROJECT_ROOT / "configs" / "baseline.yaml").read_text(encoding="utf-8")
+    ana_cfg = (PROJECT_ROOT / "configs" / "analytics.yaml").read_text(encoding="utf-8")
+    assert "base_image_override: opsledger-env:baseline" in base_cfg
+    assert "base_image_override: opsledger-env:analytics" in ana_cfg
+    assert "agent_env" not in base_cfg
+    assert "agent_env" not in ana_cfg

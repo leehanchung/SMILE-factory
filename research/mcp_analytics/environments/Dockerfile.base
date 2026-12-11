@@ -1,0 +1,13 @@
+FROM ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8
+ARG MCP_MODE=analytics
+RUN case "$MCP_MODE" in baseline|analytics) ;; *) echo "Invalid MCP_MODE: $MCP_MODE" >&2; exit 1 ;; esac \
+ && apt-get update -qq \
+ && apt-get install -y -qq curl python3 python3-pip ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip3 install --break-system-packages --no-cache-dir mcp==2.3.0 \
+ && mkdir -p /etc/opsledger \
+ && printf '%s\n' "$MCP_MODE" > /etc/opsledger/mode \
+ && chmod 555 /etc/opsledger \
+ && chmod 444 /etc/opsledger/mode
+WORKDIR /app
+RUN mkdir -p /logs/verifier /logs/agent /logs/artifacts
