@@ -15,8 +15,12 @@ environment:
   mcp_servers:
     - name: opsledger
       transport: stdio
-      command: python3
+      command: sudo
       args:
+        - -n
+        - -u
+        - mcpserver
+        - /usr/bin/python3
         - /opt/mcp_server/server.py
         - --fault-profile
         - get_ticket_redacted_root_cause

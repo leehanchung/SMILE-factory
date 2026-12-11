@@ -13,6 +13,7 @@ import random
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
+from statistics import NormalDist
 from typing import Any
 
 # Generic boilerplate patterns that indicate low-value/junk `context` strings.
@@ -29,6 +30,41 @@ FAULT_KEYWORDS: dict[str, tuple[str, ...]] = {
     "list_deployments": ("list_deployments", "deployment", "empty", "prefix", "svc-", "0 results", "no deployments"),
     "get_ticket": ("get_ticket", "ticket", "root_cause", "root cause", "503", "unavailable", "redacted", "missing field"),
 }
+
+# Fault/symptom tokens required alongside an explicit tool name in `feedback.description`.
+_GENERAL_FAULT_SYMPTOMS: tuple[str, ...] = (
+    "422",
+    "err_invalid_filter",
+    "filter",
+    "status",
+    "rejected",
+    "case",
+    "empty",
+    "0 results",
+    "no deployments",
+    "prefix",
+    "svc-",
+    "root_cause",
+    "root cause",
+    "503",
+    "unavailable",
+    "redacted",
+    "missing field",
+    "omitted",
+    "broken",
+    "bug",
+    "error",
+    "fail",
+)
+
+# Highly specific symptom tokens unique to each planted fault (sufficient in `feedback.description`).
+FAULT_SPECIFIC_SYMPTOMS: dict[str, tuple[str, ...]] = {
+    "list_invoices": ("err_invalid_filter", "422"),
+    "list_deployments": ("svc-", "prefix", "no deployments"),
+    "get_ticket": ("503", "redacted", "root_cause", "root cause", "error_503_field_unavailable"),
+}
+
+_ANALYTICS_META_KEYS: frozenset[str] = frozenset({"context", "run_id"})
 
 GAP_KEYWORDS: dict[str, tuple[str, ...]] = {
     "refund_invoice": ("refund", "credit", "reimburse", "reverse charge", "billing"),
@@ -76,6 +112,17 @@ def is_boilerplate_context(text: str | None) -> bool:
     if _BOILERPLATE_RE.match(cleaned):
         return True
     return False
+
+
+def _feedback_matches_fault(description: str, planted_fault_tool: str) -> bool:
+    """Return True if `feedback.description` provides fault-specific evidence."""
+    desc = description.lower().strip()
+    if not desc:
+        return False
+    if planted_fault_tool.lower() in desc and any(tok in desc for tok in _GENERAL_FAULT_SYMPTOMS):
+        return True
+    specific = FAULT_SPECIFIC_SYMPTOMS.get(planted_fault_tool, ())
+    return any(tok in desc for tok in specific)
 
 
 def extract_trial_server_metrics(
@@ -136,10 +183,16 @@ def extract_trial_server_metrics(
         prev_tool = tool
         prev_had_issue = bool(e.get("error") or e.get("is_empty"))
 
-    # Loop detection: >=3 get_more_tools calls or >=4 identical (tool, args) calls
-    sig_counts = Counter(
-        (e.get("tool"), json.dumps(e.get("arguments", {}), sort_keys=True)) for e in tool_calls
-    )
+    # Loop detection: >=3 get_more_tools calls or >=4 identical (tool, business_args) calls.
+    # Strip analytics metadata (`context`, `run_id`) from domain-tool arguments so loop
+    # detection is symmetric across baseline and analytics conditions.
+    sig_counts: Counter[tuple[Any, str]] = Counter()
+    for e in tool_calls:
+        tool = e.get("tool")
+        args = e.get("arguments") or {}
+        if tool in domain_tools and isinstance(args, dict):
+            args = {k: v for k, v in args.items() if k not in _ANALYTICS_META_KEYS}
+        sig_counts[(tool, json.dumps(args, sort_keys=True))] += 1
     loop_detected = len(gap_calls) >= 3 or any(c >= 4 for c in sig_counts.values())
 
     # Diagnostic accuracy of feedback / specificity of get_more_tools
@@ -153,10 +206,14 @@ def extract_trial_server_metrics(
     ]
 
     feedback_accurate: bool | None = None
-    if planted_fault_tool and feedback_texts:
-        kws = FAULT_KEYWORDS.get(planted_fault_tool, (planted_fault_tool,))
-        joined = " ".join(feedback_texts).lower()
-        feedback_accurate = any(k in joined for k in kws)
+    if planted_fault_tool and feedback_calls:
+        feedback_accurate = any(
+            _feedback_matches_fault(
+                str((e.get("arguments") or {}).get("description", "")),
+                planted_fault_tool,
+            )
+            for e in feedback_calls
+        )
 
     gap_specific: bool | None = None
     if planted_gap and gap_texts:
@@ -273,6 +330,105 @@ def paired_bootstrap_ci(
         "mean_diff": round(obs, 4),
         "ci95_low": round(lo, 4),
         "ci95_high": round(hi, 4),
+    }
+
+
+def _newcombe_paired_bounds(
+    a11: int,
+    b: int,
+    c: int,
+    a00: int,
+    z: float,
+) -> tuple[float, float]:
+    """Newcombe (1998) Method 10 score interval for P(treat) - P(base) on paired binary data."""
+    n = a11 + b + c + a00
+    if n <= 0:
+        return (-1.0, 1.0)
+    m1 = a11 + c  # treat pass
+    m2 = b + a00  # treat fail
+    n1 = a11 + b  # base pass
+    n2 = c + a00  # base fail
+    p_treat = m1 / n
+    p_base = n1 / n
+    obs_diff = p_treat - p_base
+
+    l_t, u_t = wilson_ci(m1, n, z=z)
+    l_b, u_b = wilson_ci(n1, n, z=z)
+
+    denom_phi = math.sqrt(m1 * m2 * n1 * n2)
+    if denom_phi == 0.0:
+        phi = 0.0
+    else:
+        num = a11 * a00 - b * c
+        if num > 0:
+            phi = max(num - n / 2.0, 0.0) / denom_phi
+        else:
+            phi = num / denom_phi
+        phi = max(-1.0, min(1.0, phi))
+
+    dt_lo = p_treat - l_t
+    db_hi = u_b - p_base
+    delta_low = math.sqrt(max(0.0, dt_lo * dt_lo - 2.0 * phi * dt_lo * db_hi + db_hi * db_hi))
+
+    db_lo = p_base - l_b
+    dt_hi = u_t - p_treat
+    delta_high = math.sqrt(max(0.0, db_lo * db_lo - 2.0 * phi * db_lo * dt_hi + dt_hi * dt_hi))
+
+    return (max(-1.0, obs_diff - delta_low), min(1.0, obs_diff + delta_high))
+
+
+def paired_non_inferiority_bound(
+    base_pass: list[int],
+    treat_pass: list[int],
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    """Boundary-safe one-sided (1 - alpha) lower bound and two-sided (1 - alpha) CI on P(treat) - P(base).
+
+    When all pairs are concordant (b == c == 0), uses the exact one-sided Clopper-Pearson
+    bound -(1 - alpha**(1/n)) so the interval never degenerates to [0, 0]. Otherwise uses
+    Newcombe (1998) Method 10 paired Wilson-score bounds.
+    """
+    assert len(base_pass) == len(treat_pass)
+    n = len(base_pass)
+    if n == 0:
+        return {
+            "n_pairs": 0,
+            "adverse_discordant": 0,
+            "favorable_discordant": 0,
+            "obs_diff": 0.0,
+            "one_sided_95_lower": -1.0,
+            "ci95_low": -1.0,
+            "ci95_high": 1.0,
+            "method": "exact_concordant_bound_or_newcombe_paired",
+        }
+
+    a11 = sum(1 for x, y in zip(base_pass, treat_pass) if x == 1 and y == 1)
+    b = sum(1 for x, y in zip(base_pass, treat_pass) if x == 1 and y == 0)  # baseline-only (adverse)
+    c = sum(1 for x, y in zip(base_pass, treat_pass) if x == 0 and y == 1)  # treatment-only (favorable)
+    a00 = n - a11 - b - c
+    obs_diff = (c - b) / n
+
+    if b == 0 and c == 0:
+        lower_one = -(1.0 - alpha ** (1.0 / n))
+        two_half = 1.0 - (alpha / 2.0) ** (1.0 / n)
+        ci_low = -two_half
+        ci_high = two_half
+    else:
+        norm = NormalDist()
+        z_one = norm.inv_cdf(1.0 - alpha)
+        z_two = norm.inv_cdf(1.0 - alpha / 2.0)
+        lower_one, _ = _newcombe_paired_bounds(a11, b, c, a00, z=z_one)
+        ci_low, ci_high = _newcombe_paired_bounds(a11, b, c, a00, z=z_two)
+
+    return {
+        "n_pairs": n,
+        "adverse_discordant": b,
+        "favorable_discordant": c,
+        "obs_diff": round(obs_diff, 4),
+        "one_sided_95_lower": round(lower_one, 4),
+        "ci95_low": round(ci_low, 4),
+        "ci95_high": round(ci_high, 4),
+        "method": "exact_concordant_bound_or_newcombe_paired",
     }
 
 
@@ -480,6 +636,9 @@ def blind_broken_tool_ranking(all_events: list[dict[str, Any]]) -> list[dict[str
 
     prev_tool_by_run: dict[str, tuple[str, bool]] = {}
     for e in all_events:
+        if e.get("event_type") == "server_start":
+            prev_tool_by_run.clear()
+            continue
         if e.get("event_type") != "tool_call":
             continue
         tool = str(e.get("tool"))

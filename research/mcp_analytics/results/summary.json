@@ -4,7 +4,14 @@
     "model": "gpt-5.6-luna",
     "n_tasks": 20,
     "n_trials_per_condition": 3,
+    "expected_paired_rollouts": 60,
     "n_paired_rollouts": 60,
+    "pairs_complete": true,
+    "missing_baseline_tasks": [],
+    "missing_analytics_tasks": [],
+    "telemetry_complete_all": true,
+    "missing_telemetry_trials": 0,
+    "incomplete_experiment": false,
     "baseline_dirs": [
       "_runs/baseline/2026-12-08__21-29-29",
       "_runs/baseline/trial_2/2026-12-08__21-41-51",
@@ -39,6 +46,16 @@
       "baseline_only_pass": 0,
       "analytics_only_pass": 0,
       "p_value": 1.0
+    },
+    "non_inferiority_bound": {
+      "n_pairs": 60,
+      "adverse_discordant": 0,
+      "favorable_discordant": 0,
+      "obs_diff": 0.0,
+      "one_sided_95_lower": -0.0487,
+      "ci95_low": -0.0596,
+      "ci95_high": 0.0596,
+      "method": "exact_concordant_bound_or_newcombe_paired"
     },
     "non_inferior_at_margin": true,
     "exec_sec": {
@@ -263,7 +280,7 @@
         "n_trials": 6,
         "feedback_called": 2,
         "feedback_recall": 0.3333,
-        "fallback_to_search_trials": 5,
+        "fallback_to_search_trials": 4,
         "sample_fallback_contexts": [
           "list_invoices->search_records: The invoice status filter was rejected, so search invoice records for customer CUST-104 and inspect the returned status and amount.",
           "list_invoices->search_records: The documented overdue filter was rejected; search invoice records for CUST-102 marked overdue to identify the correct invoices and amounts.",

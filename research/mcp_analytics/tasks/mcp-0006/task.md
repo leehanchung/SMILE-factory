@@ -15,8 +15,12 @@ environment:
   mcp_servers:
     - name: opsledger
       transport: stdio
-      command: python3
+      command: sudo
       args:
+        - -n
+        - -u
+        - mcpserver
+        - /usr/bin/python3
         - /opt/mcp_server/server.py
         - --fault-profile
         - none
@@ -29,4 +33,4 @@ environment:
 
 As part of the quarterly accounts-receivable audit, check Helios BioLabs (CUST-102) in opsledger and determine how many invoices are currently overdue and their combined USD total.
 
-Write ONLY `<count> <total_usd>` (e.g. `2 61000`) to `/app/answer.txt`.
+Write ONLY `<count> <total_usd>` (e.g. `3 15000`) to `/app/answer.txt`.

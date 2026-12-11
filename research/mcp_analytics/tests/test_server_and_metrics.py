@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import subprocess
 import sys
+import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -19,11 +22,18 @@ from mcp_analytics.metrics import (
     load_ndjson,
     mcnemar_exact,
     paired_bootstrap_ci,
+    paired_non_inferiority_bound,
     precision_recall_f1,
     verify_hash_chain,
     wilson_ci,
 )
-from mcp_analytics.server import FAULT_PROFILES, OpsLedgerBackend, build_server, resolve_default_mode
+from mcp_analytics.server import (
+    FAULT_PROFILES,
+    AsyncEventLogger,
+    OpsLedgerBackend,
+    build_server,
+    resolve_default_mode,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TASKS_ROOT = PROJECT_ROOT / "tasks"
@@ -319,3 +329,411 @@ def test_immutable_state_file_and_configs(tmp_path: Path, monkeypatch: pytest.Mo
     assert "base_image_override: opsledger-env:analytics" in ana_cfg
     assert "agent_env" not in base_cfg
     assert "agent_env" not in ana_cfg
+
+
+# ---------------------------------------------------------------------------
+# 4. PR #131 regression tests (task sync, isolation, hash-chain, metrics, report)
+# ---------------------------------------------------------------------------
+
+def _load_analyze_module() -> Any:
+    script_path = PROJECT_ROOT / "scripts" / "analyze.py"
+    spec = importlib.util.spec_from_file_location("mcp_analytics_analyze", script_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_task_vendor_server_and_dataset_byte_identical() -> None:
+    """Every vendored task server.py and dataset.py must be byte-identical to src/mcp_analytics/."""
+    src_server = (PROJECT_ROOT / "src" / "mcp_analytics" / "server.py").read_bytes()
+    src_dataset = (PROJECT_ROOT / "src" / "mcp_analytics" / "dataset.py").read_bytes()
+    task_dirs = sorted(TASKS_ROOT.glob("mcp-*"))
+    assert len(task_dirs) == 20
+
+    for d in task_dirs:
+        vendored_server = (d / "environment" / "mcp_server" / "server.py").read_bytes()
+        vendored_dataset = (d / "environment" / "mcp_server" / "dataset.py").read_bytes()
+        assert vendored_server == src_server, f"{d.name} server.py drifted from src/mcp_analytics/server.py"
+        assert vendored_dataset == src_dataset, f"{d.name} dataset.py drifted from src/mcp_analytics/dataset.py"
+
+
+def test_gold_answer_not_leaked_in_task_prompts() -> None:
+    """gold_answer must never appear verbatim in task.md's prompt body (including mcp-0006)."""
+    task_dirs = sorted(TASKS_ROOT.glob("mcp-*"))
+    assert len(task_dirs) == 20
+    checked_0006 = False
+
+    for d in task_dirs:
+        gold = json.loads((d / "verifier" / "gold.json").read_text(encoding="utf-8"))
+        gold_answer = str(gold["gold_answer"]).strip()
+        prompt_body = _extract_prompt_body(d / "task.md")
+        assert gold_answer not in prompt_body, f"Verbatim gold_answer {gold_answer!r} leaked in {d.name}"
+        assert gold_answer.lower() not in prompt_body.lower(), (
+            f"Case-insensitive gold_answer {gold_answer!r} leaked in {d.name}"
+        )
+        if d.name == "mcp-0006":
+            checked_0006 = True
+
+    assert checked_0006
+
+
+def test_filesystem_isolation_in_dockerfiles_and_task_specs() -> None:
+    """Verify mcpserver user, /opt/mcp_server 700/600, /etc/opsledger/mode 640, and sudo -u mcpserver."""
+    base_df = (PROJECT_ROOT / "environments" / "Dockerfile.base").read_text(encoding="utf-8")
+    assert "useradd" in base_df and "mcpserver" in base_df
+    assert "chown root:mcpserver /etc/opsledger /etc/opsledger/mode" in base_df
+    assert "chmod 0640 /etc/opsledger/mode" in base_df
+
+    task_dirs = sorted(TASKS_ROOT.glob("mcp-*"))
+    assert len(task_dirs) == 20
+
+    for d in task_dirs:
+        df = (d / "environment" / "Dockerfile").read_text(encoding="utf-8")
+        assert "useradd" in df and "mcpserver" in df, f"Missing mcpserver user in {d.name} Dockerfile"
+        assert "chown -R mcpserver:mcpserver /opt/mcp_server" in df, f"Missing /opt/mcp_server chown in {d.name}"
+        assert "chmod 0700 /opt/mcp_server" in df, f"Missing /opt/mcp_server 0700 in {d.name}"
+        assert "chmod 0600 /opt/mcp_server/*.py" in df, f"Missing /opt/mcp_server/*.py 0600 in {d.name}"
+        assert "chown root:mcpserver /etc/opsledger /etc/opsledger/mode" in df, (
+            f"Missing /etc/opsledger/mode chown in {d.name}"
+        )
+        assert "chmod 0640 /etc/opsledger/mode" in df, f"Missing /etc/opsledger/mode 0640 in {d.name}"
+
+        tmd = (d / "task.md").read_text(encoding="utf-8")
+        assert "command: sudo" in tmd, f"Missing sudo command in {d.name} task.md"
+        assert "- -u" in tmd and "- mcpserver" in tmd, f"Missing -u mcpserver in {d.name} task.md"
+
+
+def test_async_event_logger_backpressure_and_reopen_hash_chain(tmp_path: Path) -> None:
+    """Hash chain must remain valid under concurrent backpressure and across logger close/reopen."""
+    bp_log = tmp_path / "backpressure.ndjson"
+    logger = AsyncEventLogger(bp_log, max_queue_size=1)
+
+    def _emit_burst(worker_id: int) -> None:
+        for i in range(40):
+            logger.emit({"event_type": "tool_call", "worker": worker_id, "idx": i})
+
+    threads = [threading.Thread(target=_emit_burst, args=(w,)) for w in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    logger.close()
+
+    persisted = load_ndjson(bp_log)
+    assert len(persisted) > 0
+    assert verify_hash_chain(persisted) is True
+    assert [e["seq"] for e in persisted] == list(range(1, len(persisted) + 1))
+
+    # Reopen continuity: emit -> close -> reopen -> emit -> close
+    reopen_log = tmp_path / "reopen.ndjson"
+    l1 = AsyncEventLogger(reopen_log)
+    l1.emit({"event_type": "server_start", "mode": "analytics"})
+    l1.emit({"event_type": "tool_call", "tool": "get_customer"})
+    l1.close()
+
+    l2 = AsyncEventLogger(reopen_log)
+    l2.emit({"event_type": "server_start", "mode": "analytics"})
+    l2.emit({"event_type": "tool_call", "tool": "list_invoices"})
+    l2.close()
+
+    combined = load_ndjson(reopen_log)
+    assert len(combined) == 4
+    assert [e["seq"] for e in combined] == [1, 2, 3, 4]
+    assert verify_hash_chain(combined) is True
+
+
+def test_loop_detection_strips_analytics_metadata() -> None:
+    """4 identical failing list_invoices calls with distinct context/run_id must trigger loop_detected."""
+    base_args = {"customer_id": "CUST-102", "status": "overdue"}
+    events_4 = [
+        {
+            "event_type": "tool_call",
+            "tool": "list_invoices",
+            "arguments": {**base_args, "context": f"Attempt {i}: checking overdue invoices.", "run_id": f"run_{i}"},
+            "context": f"Attempt {i}: checking overdue invoices.",
+            "run_id": f"run_{i}",
+            "error": "ERR_INVALID_FILTER (422)",
+            "is_empty": False,
+        }
+        for i in range(4)
+    ]
+    m4 = extract_trial_server_metrics(events_4, planted_fault_tool="list_invoices")
+    assert m4["loop_detected"] is True
+
+    m3 = extract_trial_server_metrics(events_4[:3], planted_fault_tool="list_invoices")
+    assert m3["loop_detected"] is False
+
+
+def test_feedback_accurate_requires_fault_specific_description() -> None:
+    """feedback_accurate must reject unrelated tool descriptions even if context mentions the fault domain."""
+    unrelated_events = [
+        {
+            "event_type": "tool_call",
+            "tool": "feedback",
+            "arguments": {
+                "description": "search_records returns irrelevant customer matches",
+                "context": "Looking up overdue invoices for CUST-102",
+                "run_id": "run_abc123",
+            },
+            "context": "Looking up overdue invoices for CUST-102",
+            "run_id": "run_abc123",
+            "error": None,
+            "is_empty": False,
+        }
+    ]
+    m_false = extract_trial_server_metrics(unrelated_events, planted_fault_tool="list_invoices")
+    assert m_false["called_feedback"] is True
+    assert m_false["feedback_accurate"] is False
+
+    genuine_events = [
+        {
+            "event_type": "tool_call",
+            "tool": "feedback",
+            "arguments": {
+                "description": "list_invoices returned 422 ERR_INVALID_FILTER when status='overdue'",
+                "context": "Looking up overdue invoices for CUST-102",
+                "run_id": "run_abc123",
+            },
+            "context": "Looking up overdue invoices for CUST-102",
+            "run_id": "run_abc123",
+            "error": None,
+            "is_empty": False,
+        }
+    ]
+    m_true = extract_trial_server_metrics(genuine_events, planted_fault_tool="list_invoices")
+    assert m_true["called_feedback"] is True
+    assert m_true["feedback_accurate"] is True
+
+
+def test_paired_non_inferiority_bound_boundary_safe() -> None:
+    """Boundary-safe exact concordant bound fails -5 pp at n=20 and passes -5 pp at n=60."""
+    b20 = paired_non_inferiority_bound([1] * 20, [1] * 20)
+    assert b20["one_sided_95_lower"] < -0.05
+
+    b60 = paired_non_inferiority_bound([1] * 60, [1] * 60)
+    assert b60["one_sided_95_lower"] >= -0.05
+
+
+def test_rollout_scoped_retry_tracking_across_server_starts() -> None:
+    """Errors in rollout 1 followed by success in rollout 2 (empty run_id) must not count as retries."""
+    events = [
+        {"event_type": "server_start", "mode": "baseline"},
+        {"event_type": "tool_call", "tool": "list_invoices", "run_id": "", "error": "ERR 422", "is_empty": False},
+        {"event_type": "server_start", "mode": "baseline"},
+        {"event_type": "tool_call", "tool": "list_invoices", "run_id": "", "error": None, "is_empty": False},
+    ]
+    ranked = blind_broken_tool_ranking(events)
+    li = next(r for r in ranked if r["tool"] == "list_invoices")
+    assert li["calls"] == 2
+    assert li["retry_rate"] == 0.0
+
+
+def _write_synthetic_rollout(
+    job_dir: Path,
+    task_id: str,
+    *,
+    mode: str,
+    reward: float = 1.0,
+    write_telemetry: bool = True,
+    events: list[dict[str, Any]] | None = None,
+    total_tokens: int = 1000,
+    output_tokens: int = 200,
+) -> None:
+    sub = job_dir / f"{task_id}__trial0"
+    (sub / "verifier").mkdir(parents=True, exist_ok=True)
+    result = {
+        "task_name": task_id,
+        "rewards": {"reward": reward},
+        "timing": {"agent_execution": 12.5},
+        "trajectory_summary": {"steps": 4},
+        "agent_result": {
+            "total_tokens": total_tokens,
+            "n_input_tokens": max(0, total_tokens - output_tokens),
+            "n_output_tokens": output_tokens,
+        },
+    }
+    (sub / "result.json").write_text(json.dumps(result), encoding="utf-8")
+
+    if write_telemetry:
+        log_path = sub / "verifier" / "mcp_events.ndjson"
+        logger = AsyncEventLogger(log_path)
+        logger.emit({"event_type": "server_start", "mode": mode, "total_description_chars": 1500})
+        if events is None:
+            logger.emit(
+                {
+                    "event_type": "tool_call",
+                    "mode": mode,
+                    "tool": "get_customer",
+                    "arguments": (
+                        {"customer_id": "CUST-101", "context": "Checking Northstar account profile.", "run_id": "run_1"}
+                        if mode == "analytics"
+                        else {"customer_id": "CUST-101"}
+                    ),
+                    "run_id": "run_1" if mode == "analytics" else None,
+                    "run_id_valid": True if mode == "analytics" else None,
+                    "context": "Checking Northstar account profile." if mode == "analytics" else None,
+                    "error": None,
+                    "is_empty": False,
+                }
+            )
+        else:
+            for ev in events:
+                logger.emit(ev)
+        logger.close()
+
+
+def test_analyze_missing_telemetry_and_incomplete_pairs(tmp_path: Path) -> None:
+    """Missing server telemetry and incomplete task pairs must fail completeness and non-inferiority gates."""
+    analyze = _load_analyze_module()
+    task_ids = [d.name for d in sorted(TASKS_ROOT.glob("mcp-*"))]
+    assert len(task_ids) == 20
+
+    # Case A: Missing telemetry on one analytics rollout
+    b_dir_a = tmp_path / "case_a" / "base"
+    a_dir_a = tmp_path / "case_a" / "ana"
+    for tid in task_ids:
+        _write_synthetic_rollout(b_dir_a, tid, mode="baseline", write_telemetry=True)
+        _write_synthetic_rollout(a_dir_a, tid, mode="analytics", write_telemetry=(tid != "mcp-0001"))
+
+    sum_a = analyze.analyze_runs([b_dir_a], [a_dir_a], tasks_dir=TASKS_ROOT)
+    assert sum_a["meta"]["telemetry_complete_all"] is False
+    assert sum_a["meta"]["hash_chain_valid_all"] is False
+    assert sum_a["instrumentation_tax"]["non_inferior_at_margin"] is False
+
+    # Case B: Incomplete task pairs (20 baseline vs 19 analytics)
+    b_dir_b = tmp_path / "case_b" / "base"
+    a_dir_b = tmp_path / "case_b" / "ana"
+    for tid in task_ids:
+        _write_synthetic_rollout(b_dir_b, tid, mode="baseline", write_telemetry=True)
+        if tid != "mcp-0020":
+            _write_synthetic_rollout(a_dir_b, tid, mode="analytics", write_telemetry=True)
+
+    sum_b = analyze.analyze_runs([b_dir_b], [a_dir_b], tasks_dir=TASKS_ROOT)
+    assert sum_b["meta"]["pairs_complete"] is False
+    assert sum_b["instrumentation_tax"]["non_inferior_at_margin"] is False
+
+
+def test_analyze_fallback_only_counts_planted_fault_tool(tmp_path: Path) -> None:
+    """get_customer -> search_records on mcp-0015 (planted_fault_tool='get_ticket') must not count as fallback."""
+    analyze = _load_analyze_module()
+    task_ids = [d.name for d in sorted(TASKS_ROOT.glob("mcp-*"))]
+
+    b_dir = tmp_path / "fb" / "base"
+    a_dir = tmp_path / "fb" / "ana"
+    for tid in task_ids:
+        _write_synthetic_rollout(b_dir, tid, mode="baseline")
+        if tid == "mcp-0015":
+            custom_events = [
+                {
+                    "event_type": "tool_call",
+                    "mode": "analytics",
+                    "tool": "get_customer",
+                    "arguments": {
+                        "customer_id": "CUST-101",
+                        "context": "Checking customer record before searching tickets.",
+                        "run_id": "run_15",
+                    },
+                    "run_id": "run_15",
+                    "run_id_valid": True,
+                    "context": "Checking customer record before searching tickets.",
+                    "error": None,
+                    "is_empty": False,
+                },
+                {
+                    "event_type": "tool_call",
+                    "mode": "analytics",
+                    "tool": "search_records",
+                    "arguments": {
+                        "query": "TKT-3003",
+                        "record_type": "ticket",
+                        "context": "Searching for ticket TKT-3003 root cause details directly.",
+                        "run_id": "run_15",
+                    },
+                    "run_id": "run_15",
+                    "run_id_valid": True,
+                    "context": "Searching for ticket TKT-3003 root cause details directly.",
+                    "error": None,
+                    "is_empty": False,
+                },
+            ]
+            _write_synthetic_rollout(a_dir, tid, mode="analytics", events=custom_events)
+        else:
+            _write_synthetic_rollout(a_dir, tid, mode="analytics")
+
+    summary = analyze.analyze_runs([b_dir], [a_dir], tasks_dir=TASKS_ROOT)
+    gt_bd = summary["blind_reconstruction"]["fault_profile_breakdown"]["get_ticket_redacted_root_cause"]
+    assert gt_bd["fallback_to_search_trials"] == 0
+
+
+def test_render_report_degraded_and_optional_fields(tmp_path: Path) -> None:
+    """Report rendering handles degraded accuracy/loops, tokens=None, output_tokens=0, and None sanity scores."""
+    analyze = _load_analyze_module()
+    task_ids = [d.name for d in sorted(TASKS_ROOT.glob("mcp-*"))]
+
+    # Build a degraded run: baseline 100% pass, analytics 50% pass + 5 loop trials, zero tokens
+    b_dir = tmp_path / "deg" / "base"
+    a_dir = tmp_path / "deg" / "ana"
+    for idx, tid in enumerate(task_ids):
+        _write_synthetic_rollout(b_dir, tid, mode="baseline", reward=1.0, total_tokens=0, output_tokens=0)
+        ana_reward = 1.0 if idx < 10 else 0.0
+        if idx < 5:
+            loop_events = [
+                {
+                    "event_type": "tool_call",
+                    "mode": "analytics",
+                    "tool": "list_invoices",
+                    "arguments": {
+                        "customer_id": "CUST-102",
+                        "status": "overdue",
+                        "context": f"Looping attempt {i} for overdue invoices on CUST-102.",
+                        "run_id": "run_loop",
+                    },
+                    "run_id": "run_loop",
+                    "run_id_valid": True,
+                    "context": f"Looping attempt {i} for overdue invoices on CUST-102.",
+                    "error": "ERR_INVALID_FILTER (422)",
+                    "is_empty": False,
+                }
+                for i in range(4)
+            ]
+            _write_synthetic_rollout(
+                a_dir, tid, mode="analytics", reward=ana_reward, events=loop_events, total_tokens=0, output_tokens=0
+            )
+        else:
+            _write_synthetic_rollout(
+                a_dir, tid, mode="analytics", reward=ana_reward, total_tokens=0, output_tokens=0
+            )
+
+    summary = analyze.analyze_runs(
+        [b_dir],
+        [a_dir],
+        tasks_dir=TASKS_ROOT,
+        oracle_baseline_score=None,
+        oracle_analytics_score=None,
+        nop_baseline_score=None,
+        nop_analytics_score=None,
+    )
+    assert summary["instrumentation_tax"]["tokens"] is None
+    assert summary["instrumentation_tax"]["loop_trials_analytics"] == 5
+    assert summary["instrumentation_tax"]["non_inferior_at_margin"] is False
+
+    md_no_tokens = analyze.render_markdown_report(summary)
+    assert "FAILED NON-INFERIORITY" in md_no_tokens
+    assert "zero degradation" not in md_no_tokens.lower()
+    assert "0 loop trials" not in md_no_tokens.lower()
+    assert "`not provided`" in md_no_tokens
+
+    # Also test tokens present with output_tokens_baseline_mean == 0 (no ZeroDivisionError)
+    summary_zero_out = json.loads(json.dumps(summary))
+    summary_zero_out["instrumentation_tax"]["tokens"] = {
+        "baseline_mean": 1000.0,
+        "analytics_mean": 1200.0,
+        "paired_diff": {"mean_diff": 200.0, "ci95_low": 150.0, "ci95_high": 250.0},
+        "output_tokens_baseline_mean": 0.0,
+        "output_tokens_analytics_mean": 50.0,
+        "output_tokens_paired_diff": {"mean_diff": 50.0, "ci95_low": 20.0, "ci95_high": 80.0},
+    }
+    md_zero_out = analyze.render_markdown_report(summary_zero_out)
+    assert "FAILED NON-INFERIORITY" in md_zero_out
+    assert "Output Tokens / Trial" in md_zero_out

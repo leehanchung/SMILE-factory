@@ -54,47 +54,76 @@ def _style_ax(ax: plt.Axes) -> None:
 
 
 def fig1_instrumentation_tax(summary: dict[str, Any], out_path: Path) -> None:
-    """2x2 panel showing paired instrumentation tax (Baseline vs. Analytics) with 95% CIs."""
+    """Multi-panel chart showing paired instrumentation tax (Baseline vs. Analytics) with 95% CIs."""
     tax = summary["instrumentation_tax"]
-    tk = tax.get("tokens") or {}
+    tk = tax.get("tokens")
+    has_tokens = isinstance(tk, dict) and bool(tk)
 
-    fig, axes = plt.subplots(1, 4, figsize=(13.5, 3.8), dpi=200)
+    panels: list[tuple[str, float, float, str, str, str]] = []
+    if has_tokens:
+        base_tok = float(tk.get("baseline_mean") or 0.0)
+        ana_tok = float(tk.get("analytics_mean") or 0.0)
+        td = tk["paired_diff"]
+        tok_delta_str = (
+            f"{(td['mean_diff'] / base_tok * 100):+.1f}%"
+            if base_tok > 0
+            else f"{td['mean_diff'] / 1000.0:+.1f}k"
+        )
+        panels.append(
+            (
+                "Total Tokens / Trial",
+                base_tok / 1000.0,
+                ana_tok / 1000.0,
+                tok_delta_str,
+                "k tokens",
+                f"95% CI: [{td['ci95_low']/1000:+.1f}k, {td['ci95_high']/1000:+.1f}k]",
+            )
+        )
+
+        base_out = float(tk.get("output_tokens_baseline_mean") or 0.0)
+        ana_out = float(tk.get("output_tokens_analytics_mean") or 0.0)
+        od = tk["output_tokens_paired_diff"]
+        out_delta_str = (
+            f"{(od['mean_diff'] / base_out * 100):+.1f}%"
+            if base_out > 0
+            else f"{od['mean_diff']:+.0f}"
+        )
+        panels.append(
+            (
+                "Output Tokens / Trial",
+                base_out,
+                ana_out,
+                out_delta_str,
+                "tokens",
+                f"95% CI: [{od['ci95_low']:+.0f}, {od['ci95_high']:+.0f}]",
+            )
+        )
+
+    panels.extend(
+        [
+            (
+                "MCP Calls / Trial",
+                tax["total_mcp_calls"]["baseline_mean"],
+                tax["total_mcp_calls"]["analytics_mean"],
+                f"{tax['total_mcp_calls']['paired_diff']['mean_diff']:+.2f}",
+                "calls",
+                f"Domain calls: {tax['domain_mcp_calls']['paired_diff']['mean_diff']:+.2f}",
+            ),
+            (
+                "Execution Time / Trial",
+                tax["exec_sec"]["baseline_mean"],
+                tax["exec_sec"]["analytics_mean"],
+                f"{tax['exec_sec']['paired_diff']['mean_diff']:+.1f}s",
+                "seconds",
+                f"95% CI: [{tax['exec_sec']['paired_diff']['ci95_low']:+.1f}s, {tax['exec_sec']['paired_diff']['ci95_high']:+.1f}s]",
+            ),
+        ]
+    )
+
+    n_panels = len(panels)
+    fig, axes_raw = plt.subplots(1, n_panels, figsize=(3.4 * n_panels, 3.8), dpi=200)
+    axes = list(np.atleast_1d(axes_raw))
     fig.patch.set_facecolor(PALETTE["bg"])
-
-    panels = [
-        (
-            "Total Tokens / Trial",
-            tk.get("baseline_mean", 0) / 1000.0,
-            tk.get("analytics_mean", 0) / 1000.0,
-            f"+{(tk['paired_diff']['mean_diff'] / tk['baseline_mean'] * 100):.1f}%",
-            "k tokens",
-            f"95% CI: [{tk['paired_diff']['ci95_low']/1000:+.1f}k, {tk['paired_diff']['ci95_high']/1000:+.1f}k]",
-        ),
-        (
-            "Output Tokens / Trial",
-            tk.get("output_tokens_baseline_mean", 0),
-            tk.get("output_tokens_analytics_mean", 0),
-            f"+{(tk['output_tokens_paired_diff']['mean_diff'] / tk['output_tokens_baseline_mean'] * 100):.1f}%",
-            "tokens",
-            f"95% CI: [{tk['output_tokens_paired_diff']['ci95_low']:+.0f}, {tk['output_tokens_paired_diff']['ci95_high']:+.0f}]",
-        ),
-        (
-            "MCP Calls / Trial",
-            tax["total_mcp_calls"]["baseline_mean"],
-            tax["total_mcp_calls"]["analytics_mean"],
-            f"{tax['total_mcp_calls']['paired_diff']['mean_diff']:+.2f}",
-            "calls",
-            f"Domain calls: {tax['domain_mcp_calls']['paired_diff']['mean_diff']:+.2f} (flat)",
-        ),
-        (
-            "Execution Time / Trial",
-            tax["exec_sec"]["baseline_mean"],
-            tax["exec_sec"]["analytics_mean"],
-            f"{tax['exec_sec']['paired_diff']['mean_diff']:+.1f}s",
-            "seconds",
-            f"95% CI: [{tax['exec_sec']['paired_diff']['ci95_low']:+.1f}s, {tax['exec_sec']['paired_diff']['ci95_high']:+.1f}s]",
-        ),
-    ]
 
     for ax, (title, b_val, a_val, delta_str, unit, subtitle) in zip(axes, panels):
         _style_ax(ax)
@@ -106,7 +135,7 @@ def fig1_instrumentation_tax(summary: dict[str, Any], out_path: Path) -> None:
             zorder=3,
         )
         ax.grid(axis="y", color=PALETTE["grid"], linestyle="--", linewidth=0.8, zorder=0)
-        ymax = max(b_val, a_val) * 1.32
+        ymax = max(b_val, a_val, 1e-6) * 1.32
         ax.set_ylim(0, ymax)
         ax.set_title(title, fontsize=10.5, fontweight="bold", color=PALETTE["text"], pad=10)
         ax.set_ylabel(unit, fontsize=8.5, color=PALETTE["subtext"])
@@ -139,8 +168,11 @@ def fig1_instrumentation_tax(summary: dict[str, Any], out_path: Path) -> None:
         )
         ax.set_xlabel(subtitle, fontsize=8.0, color=PALETTE["subtext"], labelpad=6)
 
+    b_pass_pct = tax["baseline_pass_rate"] * 100.0
+    a_pass_pct = tax["analytics_pass_rate"] * 100.0
+    tok_note = "" if has_tokens else " (token telemetry unavailable)"
     fig.suptitle(
-        "Figure 1 · Instrumentation Tax: Zero Pass-Rate Loss (100% vs 100%), Real Turn/Token Cost from start_run",
+        f"Figure 1 · Instrumentation Tax: Pass Rate {a_pass_pct:.1f}% vs. {b_pass_pct:.1f}%{tok_note}",
         fontsize=11.5,
         fontweight="bold",
         color=PALETTE["text"],
@@ -163,9 +195,9 @@ def fig2_signal_quality_asymmetry(summary: dict[str, Any], out_path: Path) -> No
         "run_id valid\n(schema-required)",
         "context non-boilerplate\n(schema-required)",
         "get_more_tools\nPrecision",
-        "get_more_tools\nRecall (4/5 gaps)",
+        f"get_more_tools\nRecall ({gm['tp']}/{gm['tp'] + gm['fn']})",
         "feedback\nPrecision",
-        "feedback\nRecall (2/15 faults)",
+        f"feedback\nRecall ({fb['tp']}/{fb['tp'] + fb['fn']})",
     ]
     vals = [
         rid["valid_rate"] * 100,
@@ -235,7 +267,7 @@ def fig2_signal_quality_asymmetry(summary: dict[str, Any], out_path: Path) -> No
     ax.text(
         144,
         4.5,
-        "Schema-required\n(100% compliance)",
+        "Schema-required\narguments",
         ha="right",
         va="center",
         fontsize=8.5,
@@ -246,7 +278,7 @@ def fig2_signal_quality_asymmetry(summary: dict[str, Any], out_path: Path) -> No
     ax.text(
         144,
         1.5,
-        "Voluntary virtual tools\n(100% prec, low recall)",
+        "Voluntary\nvirtual tools",
         ha="right",
         va="center",
         fontsize=8.5,
@@ -323,15 +355,20 @@ def fig3_blind_fault_detection(summary: dict[str, Any], out_path: Path) -> None:
                 color=PALETTE["text"],
             )
 
-    ax.annotate(
-        "Blind spot for Layers 1 & 2;\ncaught 3/3 by get_ticket -> search_records\ncontext strings",
-        xy=(2 + w, 100),
-        xytext=(1.15, 113),
-        fontsize=8.3,
-        color=PALETTE["good"],
-        fontweight="bold",
-        arrowprops={"arrowstyle": "->", "color": PALETTE["good"], "lw": 1.2},
-    )
+    gt_info = fb_bd.get("get_ticket_redacted_root_cause", {})
+    gt_n = gt_info.get("n_trials", 0)
+    gt_fb = gt_info.get("fallback_to_search_trials", 0)
+    if gt_n > 0 and gt_fb > 0:
+        gt_pct = gt_fb / gt_n * 100.0
+        ax.annotate(
+            f"Caught {gt_fb}/{gt_n} by\nget_ticket -> search_records\nfallback context strings",
+            xy=(2 + w, gt_pct),
+            xytext=(1.15, min(115, gt_pct + 13)),
+            fontsize=8.3,
+            color=PALETTE["good"],
+            fontweight="bold",
+            arrowprops={"arrowstyle": "->", "color": PALETTE["good"], "lw": 1.2},
+        )
 
     ax.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=3, fontsize=8.4)
     ax.set_title(

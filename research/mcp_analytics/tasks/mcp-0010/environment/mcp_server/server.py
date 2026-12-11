@@ -65,27 +65,42 @@ class AsyncEventLogger:
 
         if self._log_path is not None:
             self._log_path.parent.mkdir(parents=True, exist_ok=True)
+            self._seq, self._prev_hash = self._load_chain_state(self._log_path)
             self._thread = threading.Thread(target=self._worker, daemon=True)
             self._thread.start()
             atexit.register(self.close)
 
+    @staticmethod
+    def _load_chain_state(log_path: Path) -> tuple[int, str]:
+        """Resume (seq, prev_hash) from the last non-empty JSON line if log_path already exists."""
+        if not log_path.exists():
+            return 0, "0" * 64
+        try:
+            last_line = ""
+            with log_path.open("r", encoding="utf-8") as fh:
+                for raw_line in fh:
+                    stripped = raw_line.strip()
+                    if stripped:
+                        last_line = stripped
+            if not last_line:
+                return 0, "0" * 64
+            last_rec = json.loads(last_line)
+            if isinstance(last_rec, dict) and "seq" in last_rec and last_rec.get("event_hash"):
+                return int(last_rec["seq"]), str(last_rec["event_hash"])
+        except (OSError, json.JSONDecodeError, ValueError, TypeError):
+            pass
+        return 0, "0" * 64
+
     def emit(self, payload: dict[str, Any]) -> None:
         if self._log_path is None or self._closed:
             return
-        with self._lock:
-            self._seq += 1
-            record = dict(payload)
-            record["seq"] = self._seq
-            record["ts"] = round(time.time(), 6)
-            record["prev_hash"] = self._prev_hash
-            canonical = json.dumps(record, sort_keys=True, ensure_ascii=True)
-            digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-            record["event_hash"] = digest
-            self._prev_hash = digest
+        record = dict(payload)
+        record["ts"] = round(time.time(), 6)
         try:
             self._queue.put_nowait(record)
         except queue.Full:
-            self.dropped_events += 1
+            with self._lock:
+                self.dropped_events += 1
 
     def _worker(self) -> None:
         assert self._log_path is not None
@@ -97,10 +112,21 @@ class AsyncEventLogger:
                     self._queue.task_done()
                     break
                 try:
-                    fh.write(json.dumps(item, sort_keys=True, ensure_ascii=True) + "\n")
+                    next_seq = self._seq + 1
+                    record = dict(item)
+                    record.pop("event_hash", None)
+                    record["seq"] = next_seq
+                    record["prev_hash"] = self._prev_hash
+                    canonical = json.dumps(record, sort_keys=True, ensure_ascii=True)
+                    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+                    record["event_hash"] = digest
+                    fh.write(json.dumps(record, sort_keys=True, ensure_ascii=True) + "\n")
                     fh.flush()
+                    self._seq = next_seq
+                    self._prev_hash = digest
                 except OSError:
-                    self.dropped_events += 1
+                    with self._lock:
+                        self.dropped_events += 1
                 finally:
                     self._queue.task_done()
 
