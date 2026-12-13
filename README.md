@@ -26,6 +26,10 @@ It's all one thing — eight zones of the same factory:
 | Orchestrator | [`apps/delulu_discord`](apps/delulu_discord/) · [`apps/delulu_sandbox_modal`](apps/delulu_sandbox_modal/) | Discord → Claude Code → ephemeral Modal sandboxes |
 | Infra | [`infra`](infra/) | shared managed-agents platform |
 
+[HStack](tools/hstack/README.md) provides the shared skills for Claude Code, Codex and Cursor.
+[Install from this repository](tools/hstack/README.md#installation) or edit the
+[skill definitions](tools/hstack/plugins/hstack/skills/) directly.
+
 The deep-research loop is the spine: `data/datagen` → `eval` → `training/rl_deepresearch`,
 all over the shared `libs/dr_agent`. Architecture + rationale in
 [docs/prd/deep-research-training-eval-infra.md](docs/prd/deep-research-training-eval-infra.md).

@@ -3,7 +3,7 @@ name: new-skill
 description: Scaffold a new skill in this monorepo
 ---
 
-Create a new skill in this monorepo. Follow these steps:
+Create the skill in the SMILE-factory checkout. Resolve all paths below relative to `tools/hstack/`. Follow these steps:
 
 1. Ask for: skill name (kebab-case), one-line description, and relevant file-type globs (if any)
 2. Create the directory structure:
