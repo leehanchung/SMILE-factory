@@ -30,7 +30,7 @@ for LLM training from multiple online job boards and company career pages.
 Each discovered job posting is saved as an individual Markdown file in
 the `job_postings/` directory (sibling to this script).
 
-Usage (from data/scrapers/):
+Usage (from apps/scrapers/):
     uv run scrape_ai_trainer_jobs.py [--output-dir DIR] [--format md|json]
 
 Requirements:
