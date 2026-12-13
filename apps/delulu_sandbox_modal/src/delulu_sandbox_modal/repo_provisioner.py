@@ -2,7 +2,7 @@
 
 Three-layer scheme on the Modal Volume:
 
-1.  **Shared bare cache** at ``/vol/repo-cache/<host>/<org>/<repo>.git``.
+1.  **Owner-only bare cache** at ``/vol/owner-v1-repo-cache/<host>/<org>/<repo>.git``.
     Created on first sighting of a URL via
     ``git clone --bare --filter=blob:none``. Partial clone skips blobs
     at clone time, so even large-repo cold clones are small.
@@ -47,7 +47,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
-REPO_CACHE_ROOT = "/vol/repo-cache"
+# Never fetch with credentials using Git configuration from the legacy cache.
+REPO_CACHE_ROOT = "/vol/owner-v1-repo-cache"
 WORKSPACES_ROOT = "/vol/workspaces"
 
 # Written into the per-thread workspace directory after a successful
@@ -70,7 +71,7 @@ class ProvisionTiming:
 
 def provision_workspace(
     thread_id: int,
-    repo_url: str | None,
+    repo_url: str,
     ref: str = "HEAD",
     *,
     github_token: str | None = None,
@@ -85,15 +86,11 @@ def provision_workspace(
     ``github_token`` (when non-empty) is used to authenticate the
     clone and fetch via ``GIT_ASKPASS``. Public-repo callers pass
     ``None`` (or omit the kwarg) and the git operations run
-    unauthenticated. Private-repo callers must pass a real PAT —
-    refuse-and-instruct on missing PAT happens earlier (in
-    ``app.run_claude_code``) so we don't reach this function with
-    a known-private repo and an empty token.
+    unauthenticated. The private provisioning worker requires a PAT
+    before calling this function for a private binding.
 
     Behavior:
 
-    - ``repo_url is None``: empty workspace for general Q&A mode. No
-      git ops, no cache touching. Creates the directory if missing.
     - ``repo_url`` set, worktree missing or stale: ensure the bare
       cache, fetch the ref, create or recreate the worktree, write
       the provision marker.
@@ -104,11 +101,8 @@ def provision_workspace(
     timings = ProvisionTiming()
     workspace_path = _workspace_path(thread_id)
 
-    if repo_url is None:
-        # General Q&A mode — empty workspace, no git.
-        os.makedirs(workspace_path, exist_ok=True)
-        timings.total_ms = _elapsed_ms(start)
-        return workspace_path, timings
+    if not repo_url:
+        raise ValueError("Unbound chats must use separate storage.")
 
     if _workspace_matches(workspace_path, repo_url, ref):
         # Resumed thread on the same repo/ref: short-circuit.
@@ -453,40 +447,33 @@ def _write_askpass_script(*, log_prompt: bool = False) -> str:
 
 @contextmanager
 def _askpass_env(github_token: str | None):
-    """Yield an env dict with ``GIT_ASKPASS`` configured for ``github_token``.
+    """Run anonymous Git commands with no inherited secrets or credential helpers.
 
-    When the token is empty/None, yields ``None`` so subprocess.run
-    inherits the parent's env unchanged — the unauthenticated path
-    stays free of any extra setup cost.
-
-    When the token is set, writes a tiny token-free temp shell script
-    to ``/tmp`` (see ``_write_askpass_script``) that responds with
-    ``git`` for the username prompt and ``$DELULU_GIT_ASKPASS_TOKEN``
-    for the password prompt, puts the token in that env var, sets
-    ``GIT_ASKPASS`` to point at the script, and
-    ``GIT_TERMINAL_PROMPT=0`` to refuse interactive fallback. The
-    script is deleted on context exit.
-
-    This mirrors the auth pattern in ``_push_with_askpass`` (used by
-    /commit), which landed on GIT_ASKPASS after http.extraheader and
-    URL-embedded credentials proved unreliable for ``git push``. For
-    clone/fetch/ls-remote the choice is consistency with what works:
-    one auth mechanism across the codebase, no per-operation
-    decision-making about which auth flavor to use.
+    Private operations receive their token through the temporary askpass
+    script's environment only. Skip hooks, protocol overrides and redirects.
     """
+    base = {
+        "PATH": os.defpath,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_ALLOW_PROTOCOL": "https",
+        "GIT_CONFIG_COUNT": "3",
+        "GIT_CONFIG_KEY_0": "credential.helper",
+        "GIT_CONFIG_VALUE_0": "",
+        "GIT_CONFIG_KEY_1": "core.hooksPath",
+        "GIT_CONFIG_VALUE_1": os.devnull,
+        "GIT_CONFIG_KEY_2": "http.followRedirects",
+        "GIT_CONFIG_VALUE_2": "false",
+    }
     if not github_token:
-        yield None
+        yield base
         return
 
     askpass_path = _write_askpass_script()
 
     try:
-        yield {
-            **os.environ,
-            "GIT_ASKPASS": askpass_path,
-            ASKPASS_TOKEN_ENV: github_token,
-            "GIT_TERMINAL_PROMPT": "0",
-        }
+        yield {**base, "GIT_ASKPASS": askpass_path, ASKPASS_TOKEN_ENV: github_token}
     finally:
         try:
             os.unlink(askpass_path)

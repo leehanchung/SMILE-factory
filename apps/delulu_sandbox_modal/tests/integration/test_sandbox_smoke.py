@@ -5,7 +5,7 @@ and validates:
   - The container image boots (Node.js, Claude Code CLI present)
   - The ``claude-oauth`` secret is accessible and credentials work
   - The ``claude-workspaces`` volume mounts and is writable
-  - The event stream is well-formed (yields events, ends with done/error)
+  - The event stream is well-formed (yields events, ends with one successful done event)
 
 These tests burn real Claude tokens. Keep prompts minimal.
 """
@@ -14,6 +14,48 @@ from __future__ import annotations
 
 import modal
 import pytest
+
+
+def _fail_claude(event: dict) -> None:
+    """Report only fixed sandbox categories, even if older deployments echo raw errors."""
+    message = event.get("message")
+    for label in (
+        "authentication_failed",
+        "rate_limit",
+        "billing_error",
+        "permission_error",
+        "overloaded_error",
+        "error_max_turns",
+        "error_max_budget_usd",
+        "error_max_structured_output_retries",
+        "error_during_execution",
+        "api_error",
+        "process_error",
+    ):
+        if isinstance(message, str) and message.startswith(f"[{label}]"):
+            pytest.fail(f"Claude failed ({label})", pytrace=False)
+    pytest.fail("Claude returned an error", pytrace=False)
+
+
+def _successful_reply(events: list[dict]) -> str:
+    """Require a successful stream and keep provider messages out of pytest output."""
+    if not events:
+        pytest.fail("Sandbox returned an empty event stream", pytrace=False)
+    for index, event in enumerate(events):
+        if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+            pytest.fail(f"Malformed event at position {index}", pytrace=False)
+        if event["type"] == "error" or event.get("is_error"):
+            _fail_claude(event)
+        if (event["type"] == "done") != (index == len(events) - 1):
+            pytest.fail("Expected exactly one done event at the end", pytrace=False)
+    for key in ("num_turns", "duration_ms"):
+        value = events[-1].get(key)
+        if type(value) is not int or value <= 0:
+            pytest.fail(f"Expected a positive integer for {key}", pytrace=False)
+    answer = events[-1].get("final_text")
+    if not isinstance(answer, str) or not answer.strip():
+        pytest.fail("Claude returned no final text", pytrace=False)
+    return answer.strip()
 
 
 class TestSandboxBoots:
@@ -31,21 +73,15 @@ class TestSandboxBoots:
         """
         events = list(
             run_claude_code_fn.remote_gen(
+                dispatcher_version=2,
                 session_id="smoke-trivial",
                 prompt="Reply with exactly the word PONG and nothing else.",
                 thread_id=unique_thread_id,
             )
         )
 
-        types = [e["type"] for e in events]
-        assert "done" in types or "error" in types, (
-            f"No terminal event in stream. Got types: {types}"
-        )
-
-        done = next((e for e in events if e["type"] == "done"), None)
-        if done:
-            assert done["final_text"], "done event has empty final_text"
-            assert done["duration_ms"] > 0, "duration_ms should be positive"
+        if _successful_reply(events) != "PONG":
+            pytest.fail("Sandbox smoke reply did not match PONG", pytrace=False)
 
 
 class TestEventStream:
@@ -59,26 +95,28 @@ class TestEventStream:
         """A prompt that forces tool use should produce tool_use + tool_result events."""
         events = list(
             run_claude_code_fn.remote_gen(
+                dispatcher_version=2,
                 session_id="smoke-tools",
                 prompt=(
-                    "Create a file called /tmp/e2e_canary.txt with the content 'hello'. "
-                    "Then read it back and tell me what it says."
+                    "Write 'hello' to e2e_canary.txt in the current workspace. "
+                    "Read it back and reply with just the file contents."
                 ),
                 thread_id=unique_thread_id,
             )
         )
 
-        types = [e["type"] for e in events]
-
-        # Must have a terminal event
-        assert "done" in types or "error" in types
-
-        # Should have used at least one tool (Write or Bash)
-        if "done" in types:
-            assert "tool_use" in types, (
-                f"Expected tool_use events for a file-write prompt. Got: {types}"
-            )
-            assert "tool_result" in types, f"Expected tool_result events. Got: {types}"
+        if _successful_reply(events) != "hello":
+            pytest.fail("File readback did not match the canary", pytrace=False)
+        invoked = set()
+        for event in events:
+            tool = event.get("tool")
+            if not isinstance(tool, str) or not tool:
+                continue
+            if event["type"] == "tool_use":
+                invoked.add(tool)
+            if event["type"] == "tool_result" and event.get("ok") is True and tool in invoked:
+                return
+        pytest.fail("Expected a tool invocation followed by a successful result", pytrace=False)
 
     def test_all_events_have_type_field(
         self,
@@ -88,15 +126,19 @@ class TestEventStream:
         """Every event dict must have a 'type' key."""
         events = list(
             run_claude_code_fn.remote_gen(
+                dispatcher_version=2,
                 session_id="smoke-shape",
                 prompt="What is 1+1? Reply with just the number.",
                 thread_id=unique_thread_id,
             )
         )
 
-        for i, event in enumerate(events):
-            assert isinstance(event, dict), f"Event {i} is not a dict: {event!r}"
-            assert "type" in event, f"Event {i} missing 'type' key: {event!r}"
+        if _successful_reply(events) != "2":
+            pytest.fail("Incorrect arithmetic smoke reply", pytrace=False)
+        if any(
+            e["type"] not in ("text", "thinking", "tool_use", "tool_result", "done") for e in events
+        ):
+            pytest.fail("Unknown sandbox event type", pytrace=False)
 
     def test_done_event_has_required_fields(
         self,
@@ -106,22 +148,15 @@ class TestEventStream:
         """The terminal ``done`` event must carry final_text, num_turns, and duration_ms."""
         events = list(
             run_claude_code_fn.remote_gen(
+                dispatcher_version=2,
                 session_id="smoke-done-fields",
-                prompt="Say hello.",
+                prompt="Reply with just the word HELLO.",
                 thread_id=unique_thread_id,
             )
         )
 
-        done = next((e for e in events if e["type"] == "done"), None)
-        if done is None:
-            pytest.skip("Got error instead of done — credential or quota issue")
-
-        assert "final_text" in done
-        assert "num_turns" in done
-        assert "duration_ms" in done
-        assert isinstance(done["final_text"], str)
-        assert isinstance(done["num_turns"], int)
-        assert isinstance(done["duration_ms"], int)
+        if _successful_reply(events) != "HELLO":
+            pytest.fail("Unexpected reply in done-field check", pytrace=False)
 
 
 class TestResume:
@@ -139,31 +174,26 @@ class TestResume:
         2. Claude Code's session history (under ~/.claude/projects/) persists
         3. The --continue flag works
         """
-        # First call: establish a fact
-        list(
+        code = f"DOLPHIN-{unique_thread_id}"
+        first = list(
             run_claude_code_fn.remote_gen(
+                dispatcher_version=2,
                 session_id="smoke-resume-1",
-                prompt=(
-                    "Remember this: the secret code is DOLPHIN-42. Acknowledge by saying 'Noted'."
-                ),
+                prompt=f"Remember the code {code}. Reply with just the word NOTED.",
                 thread_id=unique_thread_id,
             )
         )
+        if _successful_reply(first) != "NOTED":
+            pytest.fail("Claude did not acknowledge the first turn", pytrace=False)
 
-        # Second call: resume and recall
-        events = list(
+        resumed = list(
             run_claude_code_fn.remote_gen(
+                dispatcher_version=2,
                 session_id="smoke-resume-2",
-                prompt="What was the secret code I told you earlier?",
+                prompt="Reply with just the complete code I asked you to remember.",
                 thread_id=unique_thread_id,
                 resume=True,
             )
         )
-
-        done = next((e for e in events if e["type"] == "done"), None)
-        if done is None:
-            pytest.skip("Got error on resume — may be a credential issue")
-
-        assert "DOLPHIN" in done["final_text"].upper() or "42" in done["final_text"], (
-            f"Resume didn't recall the secret code. Got: {done['final_text'][:200]}"
-        )
+        if _successful_reply(resumed) != code:
+            pytest.fail("Resumed session did not recall the complete code", pytrace=False)
