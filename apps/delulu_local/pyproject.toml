@@ -1,0 +1,14 @@
+[project]
+name = "delulu-local"
+version = "0.1.0"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "mcp>=1.23,<2",
+    "pyte>=0.8.2,<0.9",
+]
+
+[dependency-groups]
+dev = ["ruff>=0.12"]
+
+[tool.ruff]
+line-length = 100
