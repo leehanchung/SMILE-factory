@@ -1,14 +1,14 @@
 {
   "name": "hstack",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Personal writing, coaching, presentation, and technical strategy skills.",
   "author": {
     "name": "Han Lee",
     "email": "lee.hanchung@gmail.com",
     "url": "https://github.com/leehanchung"
   },
-  "homepage": "https://github.com/leehanchung/hstack",
-  "repository": "https://github.com/leehanchung/hstack",
+  "homepage": "https://github.com/leehanchung/SMILE-factory/tree/main/tools/hstack",
+  "repository": "https://github.com/leehanchung/SMILE-factory",
   "license": "MIT",
   "keywords": [
     "writing",
@@ -32,9 +32,9 @@
       "Interactive",
       "Write"
     ],
-    "websiteURL": "https://github.com/leehanchung/hstack",
-    "privacyPolicyURL": "https://github.com/leehanchung/hstack",
-    "termsOfServiceURL": "https://github.com/leehanchung/hstack",
+    "websiteURL": "https://github.com/leehanchung/SMILE-factory/tree/main/tools/hstack",
+    "privacyPolicyURL": "https://github.com/leehanchung/SMILE-factory/tree/main/tools/hstack",
+    "termsOfServiceURL": "https://github.com/leehanchung/SMILE-factory/tree/main/tools/hstack",
     "defaultPrompt": [
       "Use HStack skills."
     ],

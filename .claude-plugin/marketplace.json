@@ -1,0 +1,17 @@
+{
+  "name": "hstack",
+  "owner": {
+    "name": "Han Lee",
+    "email": "lee.hanchung@gmail.com"
+  },
+  "metadata": {
+    "description": "Personal agent skills for writing, coaching, and technical strategy"
+  },
+  "plugins": [
+    {
+      "name": "hstack",
+      "source": "./tools/hstack/plugins/hstack",
+      "description": "Writing, coaching, and strategy skills for technical leaders"
+    }
+  ]
+}

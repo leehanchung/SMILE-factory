@@ -4,7 +4,7 @@ Personal agent plugin monorepo — one set of skills, three platforms.
 
 Works as a native plugin on **Claude Code**, **OpenAI Codex**, and **Cursor** without any build step. Each platform reads its own manifest and discovers the shared `plugins/hstack/skills/` directory.
 
-> **Source of truth:** this repo is published from [`tools/hstack`](https://github.com/leehanchung/SMILE-factory/tree/main/tools/hstack) in the SMILE-factory monorepo. Every merge there that touches `tools/hstack/` is synced here by CI, and the sync overwrites anything committed here directly. Make changes in the monorepo.
+> HStack lives in [SMILE-factory](https://github.com/leehanchung/SMILE-factory/tree/main/tools/hstack). Edit skills in [`plugins/hstack/skills/`](plugins/hstack/skills/). The [standalone repository](https://github.com/leehanchung/hstack) is archived at v1.0.2.
 
 ## Skills
 
@@ -71,51 +71,61 @@ allowed-tools: "Read,Write,Edit,Bash,Glob,Grep,WebSearch,WebFetch"
 
 ## Installation
 
+The GitHub marketplace catalogs at the SMILE-factory root point to `tools/hstack/plugins/hstack/`. The paths in the table above are relative to `tools/hstack/` and also work for a local checkout.
+
+**Upgrading from the archived repository?** If your `hstack` marketplace points to `leehanchung/hstack`, uninstall its plugin and remove that marketplace before adding the new source. The marketplace and plugin names are unchanged. Existing installs from the archive will stay at their last version.
+
 ### Claude Code
 
 ```bash
-claude plugin marketplace add leehanchung/hstack
-claude plugin install hstack
-# Skills appear as /hstack:skill-name
+claude plugin marketplace add leehanchung/SMILE-factory
+claude plugin install hstack@hstack
 ```
 
-For local testing from a checkout:
-
-```bash
-claude plugin marketplace add /path/to/hstack --scope local
-claude plugin install hstack --scope local
-```
-
-For one-off session testing without installing:
-
-```bash
-claude --plugin-dir /path/to/hstack/plugins/hstack
-```
+For a one-off session from the SMILE-factory root, run `claude --plugin-dir ./tools/hstack/plugins/hstack`.
 
 ### OpenAI Codex
 
 ```bash
-codex plugin marketplace add leehanchung/hstack
+codex plugin marketplace add leehanchung/SMILE-factory
+codex plugin add hstack@hstack
 ```
 
-For local testing from a checkout:
+In the Codex app, add `leehanchung/SMILE-factory` as the GitHub marketplace source and enable HStack.
+
+### Local checkout
+
+From the SMILE-factory root, use the local marketplace in place of the GitHub source.
 
 ```bash
-codex plugin marketplace add /path/to/hstack
-```
+# Claude Code
+claude plugin marketplace add "$PWD/tools/hstack" --scope local
+claude plugin install hstack@hstack --scope local
 
-In the Codex app, add the GitHub marketplace source `leehanchung/hstack`, then enable the HStack plugin. Codex reads `.agents/plugins/marketplace.json`, resolves `./plugins/hstack`, and loads `plugins/hstack/.codex-plugin/plugin.json`.
+# Codex
+codex plugin marketplace add "$PWD/tools/hstack"
+codex plugin add hstack@hstack
+```
 
 ### Cursor
 
-Symlink or copy into your Cursor plugins directory. Rules in `rules/` auto-attach to matching file types (e.g., `.tex` files trigger `ml-paper-writing`).
+Symlink or copy `tools/hstack/` into your Cursor plugins directory as `hstack`. Include `.cursor-plugin/` and `rules/` so file-type triggers work.
 
 ## Adding a New Skill
+
+Work from `tools/hstack/` in SMILE-factory.
 
 1. Create `plugins/hstack/skills/<skill-name>/SKILL.md` with frontmatter
 2. Add reference files in `plugins/hstack/skills/<skill-name>/references/`
 3. Create `rules/<skill-name>.mdc` for Cursor glob-based auto-attachment
 4. Update the skill table in this README
+
+For a release, run these commands from the SMILE-factory root. Replace the example version with the next version number.
+
+```bash
+python3 .github/scripts/hstack_manifests.py stamp tools/hstack 1.1.1
+python3 .github/scripts/hstack_manifests.py check tools/hstack
+```
 
 ## License
 

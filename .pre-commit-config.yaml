@@ -8,8 +8,7 @@ repos:
 -   repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
-    # tools/hstack mirrors github.com/leehanchung/hstack byte-for-byte (synced by
-    # .github/workflows/hstack-publish.yml), so fixers and linters skip it.
+    # Keep automatic fixers away from bundled plugin content and vendored assets.
     -   id: trailing-whitespace
         exclude: '^tools/hstack/'
     -   id: end-of-file-fixer

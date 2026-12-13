@@ -67,7 +67,7 @@ Slash commands in `plugins/hstack/commands/` are markdown files. The filename be
 ## Development Workflow
 
 - No build step — all platforms read markdown directly
-- Test locally with `claude plugin marketplace add /path/to/hstack --scope local && claude plugin install hstack --scope local` (Claude Code), `codex plugin marketplace add /path/to/hstack` (Codex), or symlink into Cursor plugins
+- Test locally with `claude plugin marketplace add /path/to/SMILE-factory/tools/hstack --scope local && claude plugin install hstack --scope local` (Claude Code), `codex plugin marketplace add /path/to/SMILE-factory/tools/hstack` (Codex), or symlink into Cursor plugins
 - Keep platform manifests in sync when shared payload structure changes
 
 ## Platform Manifest Locations
@@ -78,11 +78,12 @@ Slash commands in `plugins/hstack/commands/` are markdown files. The filename be
 | OpenAI Codex | `.agents/plugins/marketplace.json` -> `plugins/hstack/.codex-plugin/plugin.json` | `AGENTS.md` |
 | Cursor | `.cursor-plugin/plugin.json` | `.cursor/rules/*.mdc` |
 
-## Source of Truth and Publishing
+## Releasing updates
 
-- Edit hstack in SMILE-factory at `tools/hstack/`. `github.com/leehanchung/hstack` is a published mirror: `.github/workflows/hstack-publish.yml` copies this directory into it on every push to `main` that touches `tools/hstack/`, and anything committed to the mirror directly is overwritten.
-- Leave the `version` fields at `MAJOR.MINOR.0`. The publish job sets the patch number on all four manifests (`.claude-plugin/marketplace.json`, `.cursor-plugin/plugin.json`, `plugins/hstack/.claude-plugin/plugin.json`, `plugins/hstack/.codex-plugin/plugin.json`) so installed copies see every publish as an update. Bump MAJOR or MINOR here, in all four files at once, when you want to.
-- `.github/workflows/hstack-publish.yml` also checks on PRs that the four manifests parse and agree on name and version.
+- Edit skills under `tools/hstack/plugins/hstack/skills/` in SMILE-factory. The paths above are relative to `tools/hstack/`.
+- Claude Code and Codex read marketplace catalogs at the SMILE-factory root for GitHub installs. Keep the local catalogs here pointing to the same plugin.
+- For plugin changes, bump the version in all four versioned manifests from the SMILE-factory root with `python3 .github/scripts/hstack_manifests.py stamp tools/hstack <major.minor.patch>`.
+- Run `python3 .github/scripts/hstack_manifests.py check tools/hstack` from the same directory. CI checks both sets of catalogs, versions and skill names.
 
 ## Do Not
 

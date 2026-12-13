@@ -8,6 +8,7 @@ Each project owns its own Makefile and tooling -- there is no repo-wide `poetry`
 
 - **Delulu (active)**: `make -C apps/delulu_discord check` (lint + test), `make -C apps/delulu_discord deploy`, `make -C apps/delulu_sandbox_modal modal-deploy`. Top-level shortcuts: `make check`, `make deploy-bot`, `make deploy-modal`, `make deploy-all`.
 - **LoRA-Instruct training**: see [`training/lora_instruct/CLAUDE.md`](training/lora_instruct/CLAUDE.md) for setup, lint, test, and training commands -- they no longer live at the repo root.
+- **HStack** — maintain shared Claude Code, Codex and Cursor skills in [`tools/hstack/plugins/hstack/skills/`](tools/hstack/plugins/hstack/skills/). Follow [`tools/hstack/AGENTS.md`](tools/hstack/AGENTS.md) for versioning and validation.
 
 ## Docs
 

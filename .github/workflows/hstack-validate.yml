@@ -1,0 +1,36 @@
+name: hstack-validate
+
+on:
+  pull_request:
+    paths:
+      - 'tools/hstack/**'
+      - '.agents/plugins/marketplace.json'
+      - '.claude-plugin/marketplace.json'
+      - '.github/workflows/hstack-validate.yml'
+      - '.github/scripts/hstack_manifests.py'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/hstack/**'
+      - '.agents/plugins/marketplace.json'
+      - '.claude-plugin/marketplace.json'
+      - '.github/workflows/hstack-validate.yml'
+      - '.github/scripts/hstack_manifests.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hstack-validate-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  hstack-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate manifests and skills
+        run: python3 .github/scripts/hstack_manifests.py check tools/hstack
