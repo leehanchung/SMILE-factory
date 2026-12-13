@@ -1,8 +1,8 @@
 .PHONY: help sync sync-dev lint fmt check test image restart deploy logs stop shell
 
-# Configurable knobs — override with e.g. `make deploy IMAGE=myimage`.
+# Override IMAGE for a standalone build or to restart from a specific local image.
 BOT_NAME   ?= disco
-IMAGE      ?= delulu-discord
+IMAGE      ?=
 ENV_FILE   ?= /root/disco.env
 MODAL_TOML ?= /root/.modal.toml
 # Named Docker volume for the bot's persistent state (currently the
@@ -19,11 +19,11 @@ help:
 	@echo "  make test          pytest"
 	@echo "  make lint          ruff check --fix"
 	@echo "  make fmt           ruff format"
-	@echo "  make image         docker build the bot image"
-	@echo "  make restart       stop+remove+run the $(BOT_NAME) container"
-	@echo "  make deploy        image + restart (rebuild and relaunch the bot)"
+	@echo "  make image         build and tag a standalone image (default delulu-discord)"
+	@echo "  make restart       reload config with the current image or IMAGE=..."
+	@echo "  make deploy        build and replace the bot after Discord startup checks"
 	@echo "  make logs          tail bot container logs"
-	@echo "  make stop          stop and remove the bot container"
+	@echo "  make stop          stop the bot and keep its image for restart"
 	@echo "  make shell         exec a shell inside the running container"
 
 sync:
@@ -45,31 +45,13 @@ fmt: sync-dev
 test: sync-dev
 	uv run pytest
 
+# One transaction even with make -j. The VPS provides flock via util-linux.
+export BOT_NAME IMAGE ENV_FILE MODAL_TOML DATA_VOLUME
 image:
-	docker build -t $(IMAGE) .
+	@sh ./deploy.sh image
 
-restart:
-	-docker stop $(BOT_NAME)
-	-docker rm $(BOT_NAME)
-	# --log-driver=journald: ship container stdout/stderr to systemd-journald
-	# instead of Docker's default json-file driver. The default writes to a
-	# per-container file under /var/lib/docker/containers/<id>/ that is
-	# deleted with `docker rm` — every `make deploy` would wipe history,
-	# making post-mortems on cancellations or crashes impossible across a
-	# rebuild. journald survives container removal, restarts, and host
-	# reboots (assuming /var/log/journal/ exists; create it with
-	# `sudo mkdir -p /var/log/journal && sudo systemctl restart systemd-journald`
-	# if it doesn't).
-	docker run -d \
-	  --name $(BOT_NAME) \
-	  --restart=unless-stopped \
-	  --log-driver=journald \
-	  --env-file $(ENV_FILE) \
-	  -v $(MODAL_TOML):/root/.modal.toml:ro \
-	  -v $(DATA_VOLUME):/data \
-	  $(IMAGE)
-
-deploy: image restart
+restart deploy:
+	@flock -n . sh ./deploy.sh $@
 
 # `journalctl -f` tails new lines and also makes historical queries
 # possible (`journalctl CONTAINER_NAME=disco --since "1 hour ago"`).
@@ -79,8 +61,7 @@ logs:
 	journalctl -f CONTAINER_NAME=$(BOT_NAME)
 
 stop:
-	-docker stop $(BOT_NAME)
-	-docker rm $(BOT_NAME)
+	@flock -n . docker stop "$(BOT_NAME)"
 
 shell:
 	docker exec -it $(BOT_NAME) /bin/sh

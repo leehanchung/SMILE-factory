@@ -190,3 +190,23 @@ async def test_admin_removerepo_autocomplete_lists_repos_for_admins(tree, repo_a
     choices = await _repo_autocomplete(tree)(_interaction(manage_guild=True), "")
     assert [c.value for c in choices] == ["acme/secret-repo"]
     repo_allowlist.get.assert_awaited_once_with(123)
+
+
+async def test_commit_is_disabled_without_session_lookup_or_dispatch():
+    client = MagicMock()
+    client._connection._command_tree = None
+    tree = app_commands.CommandTree(client)
+    sessions, dispatcher = MagicMock(), MagicMock()
+    register_slash_commands(
+        tree,
+        repo_config=MagicMock(),
+        repo_allowlist=MagicMock(),
+        session_manager=sessions,
+        dispatcher=dispatcher,
+    )
+    interaction = _interaction()
+    await tree.get_command("commit").callback(interaction)
+    interaction.response.send_message.assert_awaited_once_with(
+        "Committing and pushing from Discord are disabled.", ephemeral=True
+    )
+    assert not sessions.mock_calls and not dispatcher.mock_calls

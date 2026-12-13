@@ -28,4 +28,6 @@ RUN uv export --frozen --no-hashes --no-emit-project -o /tmp/requirements.txt \
 RUN mkdir -p /data
 
 # The bot is lightweight — ~50MB RAM
+# Deploy checks the image label before starting a bot or enabling rollback.
+LABEL org.smile-factory.delulu.owner-gate="v2"
 CMD ["python", "-m", "delulu_discord.main"]

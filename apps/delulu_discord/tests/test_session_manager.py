@@ -20,7 +20,9 @@ and rely on ``asyncio_mode = "auto"`` from ``pyproject.toml``.
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -32,6 +34,7 @@ from delulu_discord.session_manager import (
     TOUCH_DEBOUNCE_SECONDS,
     Session,
     SessionManager,
+    UnknownThreadError,
     _row_to_session,
 )
 
@@ -59,7 +62,7 @@ async def _backdate(manager: SessionManager, thread_id: int, seconds_ago: float)
     assert conn is not None
     backdated = time.time() - seconds_ago
     await conn.execute(
-        "UPDATE sessions SET last_active_at = ? WHERE thread_id = ?",
+        "UPDATE owner_sessions SET last_active_at = ? WHERE thread_id = ?",
         (backdated, thread_id),
     )
     await conn.commit()
@@ -108,7 +111,7 @@ class TestLifecycle:
             conn = manager._conn
             assert conn is not None
             async with conn.execute(
-                "SELECT value FROM schema_meta WHERE key = ?",
+                "SELECT value FROM owner_schema_meta WHERE key = ?",
                 (SCHEMA_VERSION_KEY,),
             ) as cursor:
                 row = await cursor.fetchone()
@@ -165,6 +168,32 @@ class TestCreateGetRoundtrip:
 
 
 class TestPersistence:
+    async def test_cutover_preserves_but_never_uses_legacy_rows(self, tmp_path):
+        db = tmp_path / "sessions.db"
+        legacy = [
+            (1, "live", "https://github.com/example/private", "main", 1, 0, time.time()),
+            (2, "expired", None, "HEAD", 0, 0, 0),
+        ]
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute(
+                "CREATE TABLE sessions(thread_id INTEGER PRIMARY KEY, session_id, repo_url, "
+                "ref, is_private, created_at, last_active_at)"
+            )
+            conn.executemany("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?)", legacy)
+        manager = SessionManager(db)
+        await manager.connect()
+        try:
+            assert await manager.active_count() == 0
+            for thread_id in (1, 2):
+                assert await manager.get_session(thread_id) is None
+                with pytest.raises(UnknownThreadError):
+                    await manager.get_or_create(thread_id)
+                await manager.remove(thread_id)
+        finally:
+            await manager.close()
+        with closing(sqlite3.connect(db)) as conn:
+            assert conn.execute("SELECT * FROM sessions ORDER BY thread_id").fetchall() == legacy
+
     async def test_persists_across_restart(self, tmp_path: Path):
         """Regression test for setrepo-persistence-bug.md.
 
@@ -251,7 +280,7 @@ class TestTTLExpiry:
         conn = sm._conn
         assert conn is not None
         async with conn.execute(
-            "SELECT last_active_at FROM sessions WHERE thread_id = ?",
+            "SELECT last_active_at FROM owner_sessions WHERE thread_id = ?",
             (1,),
         ) as cursor:
             row = await cursor.fetchone()
@@ -266,11 +295,10 @@ class TestGetOrCreate:
         assert is_new is False
         assert got.session_id == first.session_id
 
-    async def test_creates_when_missing(self, sm: SessionManager):
-        got, is_new = await sm.get_or_create(1)
-        assert is_new is True
-        assert got.thread_id == 1
-        assert got.repo_url is None
+    async def test_reply_cannot_create_missing_thread(self, sm: SessionManager):
+        with pytest.raises(UnknownThreadError):
+            await sm.get_or_create(1)
+        assert await sm.get_session(1) is None
 
     async def test_inherits_after_expiry(self, tmp_path: Path):
         # After TTL expiry the prior row's repo_url / ref /
@@ -416,27 +444,15 @@ class TestJanitor:
 
 
 class TestConcurrency:
-    async def test_concurrent_get_or_create_yields_one_row(self, sm: SessionManager):
-        # Two coroutines racing on the same thread_id must not produce
-        # two distinct session IDs in the table. SQLite's PK
-        # constraint + ON CONFLICT handles this; aiosqlite serializes
-        # both writes through one background thread, so the second
-        # call effectively sees the first call's row.
+    async def test_concurrent_replies_resume_same_session(self, sm: SessionManager):
+        original = await sm.create_session(42)
         results = await asyncio.gather(
             sm.get_or_create(42),
             sm.get_or_create(42),
         )
-        sessions = [r[0] for r in results]
-
-        # Whatever happens at the create layer, the persisted row
-        # must be a single session by the end. Read-back is the
-        # source of truth.
-        got = await sm.get_session(42)
-        assert got is not None
-        # Both callers should hold a Session referring to the same
-        # thread; at least one of them should match the persisted
-        # session_id.
-        assert any(s.session_id == got.session_id for s in sessions)
+        for session, is_new in results:
+            assert not is_new
+            assert session.session_id == original.session_id
 
 
 class TestRowToSession:

@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from delulu_discord.settings import Settings
 
 logger = structlog.get_logger()
+_DISPATCHER_VERSION = 2
 
 
 class SandboxDispatcher:
@@ -95,6 +96,9 @@ class SandboxDispatcher:
 
         event_count = 0
         async for event in self._fn.remote_gen.aio(
+            # Reject pre-owner-gate clients during rollout. This version
+            # marker carries no identity and grants no Modal permissions.
+            dispatcher_version=_DISPATCHER_VERSION,
             session_id=session_id,
             prompt=prompt,
             thread_id=thread_id,
@@ -127,7 +131,9 @@ class SandboxDispatcher:
         the entry.
         """
         logger.info("validate.dispatch", repo_url=repo_url)
-        result: dict[str, Any] = await self._validate_fn.remote.aio(repo_url=repo_url)
+        result: dict[str, Any] = await self._validate_fn.remote.aio(
+            repo_url=repo_url, dispatcher_version=_DISPATCHER_VERSION
+        )
         logger.info(
             "validate.complete",
             repo_url=repo_url,
@@ -140,28 +146,10 @@ class SandboxDispatcher:
         thread_id: int,
         message: str,
     ) -> dict[str, Any]:
-        """Dispatch /commit to the sandbox's `commit_workspace` Modal function.
-
-        Returns the function's result dict — see
-        ``delulu_sandbox_modal.app.commit_workspace`` for the
-        possible shapes (``status="ok" | "no_pat" | "no_workspace"
-        | "no_changes" | "push_failed"``).
-
-        The bot side is responsible for pre-checking that there's
-        an active session with a repo binding before calling this;
-        the sandbox doesn't have visibility into Discord-side
-        session state and would just return ``no_workspace`` for a
-        thread with no prior dispatch.
-        """
-        logger.info("commit.dispatch", thread_id=thread_id)
+        """The sandbox returns a fixed refusal. Never send user text to this endpoint."""
         result: dict[str, Any] = await self._commit_fn.remote.aio(
+            dispatcher_version=_DISPATCHER_VERSION,
             thread_id=thread_id,
-            message=message,
-        )
-        logger.info(
-            "commit.complete",
-            thread_id=thread_id,
-            status=result.get("status"),
-            branch=result.get("branch"),
+            message="",
         )
         return result

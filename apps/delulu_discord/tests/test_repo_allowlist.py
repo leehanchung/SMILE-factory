@@ -1,81 +1,74 @@
-"""Tests for RepoAllowlist's storage-shape migration logic.
+"""Guild allowlist markers must survive both stored formats and future updates."""
 
-The full ``RepoAllowlist`` class wraps a ``modal.Dict`` and is awkward
-to test without mocking the entire Modal client surface, so this file
-sticks to the pure-function helper that does the heavy lifting:
-``_iter_entries``. It normalizes the three accepted on-disk shapes
-(legacy list, current dict, missing) into a uniform
-``(owner_repo, visibility)`` projection that every public method
-above it consumes. A bug here silently mis-classifies every
-allowlist entry on read, which would break the dispatch path's
-PAT-required check.
-"""
+from unittest.mock import AsyncMock, MagicMock, call
 
-from __future__ import annotations
+import modal
+import pytest
 
-from delulu_discord.repo_allowlist import (
-    VISIBILITY_PRIVATE,
-    VISIBILITY_PUBLIC,
-    _iter_entries,
+from delulu_discord.repo_allowlist import RepoAllowlist, _iter_entries
+from delulu_discord.repo_config import RepoConfig
+
+
+def test_owner_cutover_opens_only_fresh_binding_and_allowlist_stores(monkeypatch):
+    lookup = MagicMock()
+    monkeypatch.setattr(modal.Dict, "from_name", lookup)
+    RepoConfig()
+    RepoAllowlist()
+    assert lookup.call_args_list == [
+        call("discord-orchestrator-owner-v1-repo-config", create_if_missing=True),
+        call("discord-orchestrator-owner-v1-allowlist", create_if_missing=True),
+    ]
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        None,
+        42,
+        "bad",
+        ["alice/old"],
+        {"alice/repo": {}},
+        {"alice/repo": "unknown"},
+        {"alice/repo": {"visibility": None}},
+        {"../bad": "public"},
+    ],
 )
+def test_missing_or_unrecognized_markers_grant_no_access(shape):
+    assert _iter_entries(shape) == []
 
 
-def test_none_returns_empty():
-    assert _iter_entries(None) == []
-
-
-def test_legacy_list_treats_all_as_public():
-    """v1 entries (pre-marker) were stored as a flat list of strings.
-
-    On read they must surface as public — v1 explicitly rejected
-    private repos at add time, so anything in a legacy row is
-    guaranteed to be a public repo.
-    """
-    raw = ["alice/api-service", "alice-org/shared-lib"]
-    assert _iter_entries(raw) == [
-        ("alice/api-service", VISIBILITY_PUBLIC),
-        ("alice-org/shared-lib", VISIBILITY_PUBLIC),
-    ]
-
-
-def test_current_dict_extracts_visibility_field():
-    raw = {
-        "alice/api-service": {"visibility": "public"},
-        "alice/internal-svc": {"visibility": "private"},
+def test_both_known_formats_preserve_visibility():
+    assert dict(
+        _iter_entries(
+            {
+                "alice/api": {"visibility": "public"},
+                "alice/one": {"visibility": "private"},
+                "alice/two": "private",
+                "alice/three": "public",
+            }
+        )
+    ) == {
+        "alice/api": "public",
+        "alice/one": "private",
+        "alice/two": "private",
+        "alice/three": "public",
     }
-    entries = dict(_iter_entries(raw))
-    assert entries["alice/api-service"] == VISIBILITY_PUBLIC
-    assert entries["alice/internal-svc"] == VISIBILITY_PRIVATE
 
 
-def test_dict_payload_missing_visibility_defaults_public():
-    """Forward-compat: a payload dict without a visibility field is treated as public.
-
-    Defaulting to public for unknown payloads is fail-open on the
-    visibility marker but fail-closed on the actual auth path —
-    a public-classified clone of an actually-private repo just
-    fails with the same auth error a missing-marker repo would.
-    """
-    raw = {"alice/repo": {"some_other_field": "value"}}
-    assert _iter_entries(raw) == [("alice/repo", VISIBILITY_PUBLIC)]
-
-
-def test_dict_non_dict_payload_defaults_public():
-    """Defensive: payload that isn't even a dict (e.g. a bare string) -> public."""
-    raw = {"alice/repo": "legacy-string-value"}
-    assert _iter_entries(raw) == [("alice/repo", VISIBILITY_PUBLIC)]
-
-
-def test_legacy_list_skips_non_string_entries():
-    """Defensive: corrupted dict values get filtered, not crashed on."""
-    raw = ["alice/good", 42, None, "bob/also-good"]
-    assert _iter_entries(raw) == [
-        ("alice/good", VISIBILITY_PUBLIC),
-        ("bob/also-good", VISIBILITY_PUBLIC),
-    ]
-
-
-def test_completely_unexpected_shape_returns_empty():
-    """Fail-closed on a wholly unexpected stored value rather than crashing."""
-    assert _iter_entries(42) == []
-    assert _iter_entries("a-bare-string") == []
+async def test_mutations_preserve_private_and_unvalidated_records():
+    allowlist = RepoAllowlist.__new__(RepoAllowlist)
+    store = allowlist._dict = MagicMock()
+    store.get.aio = AsyncMock(return_value=["alice/old"])
+    store.put.aio = AsyncMock()
+    await allowlist.add(5, "alice/private", visibility="private")
+    store.get.aio.return_value = store.put.aio.call_args.args[1]
+    assert "alice/old" in store.get.aio.return_value
+    assert await allowlist.get_visibility(5, "alice/old") is None
+    assert await allowlist.get_visibility(5, "alice/private") == "private"
+    await allowlist.add(5, "alice/old", visibility="public")
+    store.get.aio.return_value = store.put.aio.call_args.args[1]
+    assert await allowlist.get_visibility(5, "alice/old") == "public"
+    await allowlist.remove(5, "alice/old")
+    store.get.aio.return_value = store.put.aio.call_args.args[1]
+    assert await allowlist.get_visibility(5, "alice/old") is None
+    assert await allowlist.get_visibility(5, "alice/private") == "private"

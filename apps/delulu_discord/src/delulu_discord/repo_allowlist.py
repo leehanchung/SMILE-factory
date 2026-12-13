@@ -21,10 +21,8 @@ visibility marker design.
     {"alice/api-service": {"visibility": "public"},
      "alice/internal-api": {"visibility": "private"}}
 
-v1 entries (pre-marker) were stored as a flat ``list[str]``. ``get``
-detects the legacy shape on read and treats every entry as
-``public`` — which is correct, since v1 explicitly rejected
-private repos at add time.
+Existing flat visibility strings are also supported. Unmarked entries
+are retained on writes but require revalidation before dispatch.
 
 **Concurrency note.** ``add()`` / ``remove()`` are read-modify-write
 on the underlying ``modal.Dict`` value, which has a TOCTOU window
@@ -38,15 +36,19 @@ in the sandbox app.
 
 from __future__ import annotations
 
+import re
+
 import modal
 import structlog
 
 logger = structlog.get_logger()
 
-DICT_NAME = "discord-orchestrator-allowlist"
+# Never import permissions granted before the application owner gate.
+DICT_NAME = "discord-orchestrator-owner-v1-allowlist"
 
 VISIBILITY_PUBLIC = "public"
 VISIBILITY_PRIVATE = "private"
+OWNER_REPO_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*$")
 
 
 class RepoAllowlist:
@@ -76,8 +78,7 @@ class RepoAllowlist:
         """Return ``(owner_repo, visibility)`` tuples for the guild.
 
         Used by ``/admin_listrepos`` to surface the public/private
-        split. Public if the entry is missing a marker (legacy v1
-        rows) or explicitly tagged ``public``.
+        split. Only explicitly marked entries grant access.
         """
         raw = await self._dict.get.aio(guild_id)
         return list(_iter_entries(raw))
@@ -101,7 +102,7 @@ class RepoAllowlist:
         guild_id: int,
         owner_repo: str,
         *,
-        visibility: str = VISIBILITY_PUBLIC,
+        visibility: str,
     ) -> None:
         """Add (or refresh) an entry to a guild's allowlist.
 
@@ -114,8 +115,8 @@ class RepoAllowlist:
             raise ValueError(f"unknown visibility: {visibility!r}")
 
         raw = await self._dict.get.aio(guild_id)
-        current = {entry: vis for entry, vis in _iter_entries(raw)}
-        current[owner_repo] = visibility
+        current = _stored_entries(raw)
+        current[owner_repo] = {"visibility": visibility}
 
         await self._dict.put.aio(guild_id, current)
         logger.info(
@@ -136,7 +137,7 @@ class RepoAllowlist:
         unbind manually."
         """
         raw = await self._dict.get.aio(guild_id)
-        current = {entry: vis for entry, vis in _iter_entries(raw)}
+        current = _stored_entries(raw)
         if owner_repo not in current:
             return
         del current[owner_repo]
@@ -152,33 +153,22 @@ class RepoAllowlist:
         return owner_repo in await self.get(guild_id)
 
 
-def _iter_entries(raw: object) -> list[tuple[str, str]]:
-    """Normalize the stored value to ``[(owner_repo, visibility)]`` tuples.
-
-    Three accepted on-disk shapes:
-
-    1. ``None`` → no entries.
-    2. ``list[str]`` → legacy v1 rows; every entry is ``public``.
-    3. ``dict[str, dict]`` → current shape; ``visibility`` field
-       extracted from the per-entry payload (defaults to ``public``
-       if missing for forward-compat).
-
-    Anything else returns an empty list — fail closed rather than
-    crash the dispatch path on a corrupted dict value.
-    """
-    if raw is None:
-        return []
+def _stored_entries(raw: object) -> dict:
+    """Keep unmarked legacy entries for revalidation without granting access."""
     if isinstance(raw, list):
-        return [(entry, VISIBILITY_PUBLIC) for entry in raw if isinstance(entry, str)]
+        return {key: {} for key in raw if isinstance(key, str)}
     if isinstance(raw, dict):
-        out: list[tuple[str, str]] = []
-        for entry, payload in raw.items():
-            if not isinstance(entry, str):
-                continue
-            if isinstance(payload, dict):
-                visibility = payload.get("visibility", VISIBILITY_PUBLIC)
-            else:
-                visibility = VISIBILITY_PUBLIC
-            out.append((entry, visibility))
-        return out
-    return []
+        return raw.copy()
+    return {}
+
+
+def _iter_entries(raw: object) -> list[tuple[str, str]]:
+    """Read both documented nested markers and previously written flat markers."""
+    entries = []
+    for name, payload in _stored_entries(raw).items():
+        if not isinstance(name, str) or not OWNER_REPO_RE.fullmatch(name):
+            continue
+        visibility = payload.get("visibility") if isinstance(payload, dict) else payload
+        if visibility in (VISIBILITY_PUBLIC, VISIBILITY_PRIVATE):
+            entries.append((name, visibility))
+    return entries

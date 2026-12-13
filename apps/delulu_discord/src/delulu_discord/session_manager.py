@@ -16,7 +16,8 @@ Storage layout:
   ``/data/sessions.db``, mounted from the ``disco-data`` named Docker
   volume in the Makefile's ``restart`` target). Named volumes survive
   ``docker rm``, which is what makes this fix work.
-- One row per Discord thread, keyed on ``thread_id`` (PK).
+- Only owner-era threads use ``owner_sessions``. The legacy ``sessions`` table
+  stays untouched, including during cleanup and TTL renewal.
 - WAL journal mode for crash safety + concurrent reads.
 
 Concurrency model:
@@ -46,7 +47,7 @@ import structlog
 logger = structlog.get_logger()
 
 # Bumped when the schema changes in a way that requires a migration.
-# Read on connect from ``schema_meta``; new columns can branch on it.
+# Keep owner-era metadata independent of the legacy schema.
 SCHEMA_VERSION = "1"
 SCHEMA_VERSION_KEY = "schema_version"
 
@@ -70,7 +71,7 @@ JANITOR_MAX_AGE_DAYS = 30
 # ``last_active_at`` makes a future janitor (DELETE WHERE
 # last_active_at < ?) cheap; not on the hot read path (PK lookups).
 _SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS sessions (
+CREATE TABLE IF NOT EXISTS owner_sessions (
     thread_id      INTEGER PRIMARY KEY,
     session_id     TEXT    NOT NULL,
     repo_url       TEXT,
@@ -79,13 +80,17 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at     REAL    NOT NULL,
     last_active_at REAL    NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_sessions_last_active
-    ON sessions(last_active_at);
-CREATE TABLE IF NOT EXISTS schema_meta (
+CREATE INDEX IF NOT EXISTS idx_owner_sessions_last_active
+    ON owner_sessions(last_active_at);
+CREATE TABLE IF NOT EXISTS owner_schema_meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
 """
+
+
+class UnknownThreadError(LookupError):
+    """Only a fresh channel mention may establish a thread's ownership."""
 
 
 @dataclass
@@ -187,7 +192,7 @@ class SessionManager:
             # INSERT OR IGNORE so a reconnect on an existing DB
             # doesn't clobber a version a future migration bumped.
             await conn.execute(
-                "INSERT OR IGNORE INTO schema_meta (key, value) VALUES (?, ?)",
+                "INSERT OR IGNORE INTO owner_schema_meta (key, value) VALUES (?, ?)",
                 (SCHEMA_VERSION_KEY, SCHEMA_VERSION),
             )
             await conn.commit()
@@ -204,7 +209,7 @@ class SessionManager:
         conn = self._require_conn()
         cutoff = time.time() - JANITOR_MAX_AGE_DAYS * 86400
         async with conn.execute(
-            "DELETE FROM sessions WHERE last_active_at < ?",
+            "DELETE FROM owner_sessions WHERE last_active_at < ?",
             (cutoff,),
         ) as cursor:
             deleted = cursor.rowcount
@@ -254,7 +259,7 @@ class SessionManager:
         now = time.time()
         await conn.execute(
             """
-            INSERT INTO sessions (
+            INSERT INTO owner_sessions (
                 thread_id, session_id, repo_url, ref, is_private,
                 created_at, last_active_at
             )
@@ -317,7 +322,7 @@ class SessionManager:
         if now - session.last_active_at >= TOUCH_DEBOUNCE_SECONDS:
             conn = self._require_conn()
             await conn.execute(
-                "UPDATE sessions SET last_active_at = ? WHERE thread_id = ?",
+                "UPDATE owner_sessions SET last_active_at = ? WHERE thread_id = ?",
                 (now, thread_id),
             )
             await conn.commit()
@@ -325,7 +330,7 @@ class SessionManager:
         return session
 
     async def get_or_create(self, thread_id: int) -> tuple[Session, bool]:
-        """Return ``(session, is_new)`` — fresh session inherits prior binding.
+        """Resume or renew an owner-era thread. Unknown threads must start afresh.
 
         On TTL expiry the prior row's ``repo_url`` / ``ref`` /
         ``is_private`` are carried forward to the fresh session.
@@ -360,14 +365,14 @@ class SessionManager:
                 is_private=session.is_private,
             )
         else:
-            session = await self.create_session(thread_id)
+            raise UnknownThreadError
 
         return session, True
 
     async def remove(self, thread_id: int) -> None:
         """Delete a thread's session row. No-op if not present."""
         conn = self._require_conn()
-        await conn.execute("DELETE FROM sessions WHERE thread_id = ?", (thread_id,))
+        await conn.execute("DELETE FROM owner_sessions WHERE thread_id = ?", (thread_id,))
         await conn.commit()
 
     async def active_count(self) -> int:
@@ -378,7 +383,7 @@ class SessionManager:
         conn = self._require_conn()
         cutoff = time.time() - self._ttl
         async with conn.execute(
-            "SELECT COUNT(*) FROM sessions WHERE last_active_at >= ?",
+            "SELECT COUNT(*) FROM owner_sessions WHERE last_active_at >= ?",
             (cutoff,),
         ) as cursor:
             row = await cursor.fetchone()
@@ -390,7 +395,7 @@ class SessionManager:
             """
             SELECT thread_id, session_id, repo_url, ref, is_private,
                    created_at, last_active_at
-            FROM sessions WHERE thread_id = ?
+            FROM owner_sessions WHERE thread_id = ?
             """,
             (thread_id,),
         ) as cursor:

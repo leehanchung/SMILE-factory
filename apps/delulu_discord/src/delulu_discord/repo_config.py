@@ -11,13 +11,8 @@ Lives on the bot side, not the sandbox side. The bot has Modal
 client auth via ``/root/.modal.toml``, so it can talk to
 ``modal.Dict`` directly without going through a deployed function.
 
-The Dict is created lazily on first use via ``create_if_missing=True``
-— no out-of-band setup required when standing up a fresh deployment.
-Phase 2 wires this class into MessageHandler but doesn't yet expose
-any way to add bindings; that comes in Phase 3 with the /setrepo
-slash command. Until then, ``get()`` always returns ``None`` and
-the dispatch path falls through to the no-repo (general Q&A)
-behavior — exactly the same shape as today's bot.
+The owner-only bot starts with empty bindings. Keep the old Dict untouched,
+even if an older bot is still writing to it during rollout.
 """
 
 from __future__ import annotations
@@ -27,7 +22,7 @@ import structlog
 
 logger = structlog.get_logger()
 
-DICT_NAME = "discord-orchestrator-repo-config"
+DICT_NAME = "discord-orchestrator-owner-v1-repo-config"
 
 
 class RepoConfig:
