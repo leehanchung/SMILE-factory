@@ -112,12 +112,22 @@ FAKE_CLI = textwrap.dedent(
     data = sys.stdin.read()
     with open(os.environ["FAKE_RECORD"], "w") as f:
         json.dump({"argv": sys.argv[1:], "stdin": data, "cwd": os.getcwd(), "pid": os.getpid()}, f)
+    if os.environ.get("FAKE_ORPHAN"):
+        import signal
+        parent = os.getpid()
+        if os.fork():
+            os._exit(0)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        while os.getppid() == parent:
+            time.sleep(0.01)
     fixture = os.environ.get("FAKE_FIXTURE")
     if fixture:
         with open(fixture) as f:
             for line in f:
                 sys.stdout.write(line)
                 sys.stdout.flush()
+    if os.environ.get("FAKE_ORPHAN") == "stderr":
+        os.close(sys.stdout.fileno())
     err = os.environ.get("FAKE_STDERR")
     if err:
         sys.stderr.write(err)
@@ -217,6 +227,20 @@ class ClaudeParserTests(unittest.TestCase):
         self.assertTrue(p.fatal)
         self.assertNotIn(FAKE_SECRET, p.error)
         self.assertIn(runners.REDACTED, p.error)
+
+    def test_api_failure_markers_suppress_later_content(self):
+        for record in (
+            {"type": "assistant", "isApiErrorMessage": True},
+            {"type": "assistant", "is_error": True},
+            {"type": "assistant", "error": "private detail"},
+            {"type": "error", "error": {"message": "private detail"}},
+        ):
+            with self.subTest(record=record):
+                p = runners.ClaudeParser()
+                out = feed_all(p, [record, *CLAUDE_FIXTURE[1:]])
+                self.assertTrue(p.fatal)
+                self.assertEqual(p.error, "API error")
+                self.assertFalse(any(kind == "assistant" for kind, _ in out))
 
     def test_invalid_session_id_ignored(self):
         p = runners.ClaudeParser()
@@ -518,6 +542,46 @@ class FakeCliTests(unittest.TestCase):
             runners.run("claude", "hi", self.workdir, None, rec.emit, self.cancel)
         self.assertEqual(ctx.exception.session_id, "s-9")
         self.assertIn("error_max_turns", str(ctx.exception))
+
+    def test_claude_api_failure_never_becomes_an_answer(self):
+        failure = {
+            "type": "assistant",
+            "session_id": "s-9",
+            "isApiErrorMessage": True,
+            "error": "authentication_failed",
+            "message": {"content": [{"type": "text", "text": f"OAuth expired {FAKE_SECRET}"}]},
+        }
+        success = {"type": "result", "subtype": "success", "result": "fallback"}
+        for tail in ([], [success]):
+            with self.subTest(tail=tail):
+                rec = Recorder()
+                with self.env([failure, *tail]), self.assertRaises(runners.RunnerError) as ctx:
+                    runners.run("claude", "hi", self.workdir, None, rec.emit, self.cancel)
+                self.assertEqual(ctx.exception.session_id, "s-9")
+                self.assertIn("authentication_failed", str(ctx.exception))
+                self.assertNotIn(FAKE_SECRET, str(ctx.exception))
+                self.assertEqual(rec.joined(), "")
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
+    def test_watchdog_kills_orphan_holding_pipes(self):
+        for pipe, error in (
+            ("stdout", runners.RunnerTimeout),
+            ("stderr", runners.RunnerTimeout),
+            ("stdout", runners.RunnerCancelled),
+        ):
+            with self.subTest(pipe=pipe, error=error):
+                stop = error is runners.RunnerCancelled
+                rec = Recorder(cancel_on="session" if stop else None, cancel=self.cancel)
+                start = time.monotonic()
+                with (
+                    self.env(CODEX_FIXTURE[:1], FAKE_ORPHAN=pipe, FAKE_SLEEP=5),
+                    mock.patch.object(runners, "IDLE_TIMEOUT_S", 0.5),
+                    mock.patch.object(runners, "KILL_GRACE_S", 0.1),
+                    self.assertRaises(error) as ctx,
+                ):
+                    runners.run("codex", "hi", self.workdir, None, rec.emit, self.cancel)
+                self.assertEqual(ctx.exception.session_id, CODEX_FIXTURE[0]["thread_id"])
+                self.assertLess(time.monotonic() - start, 3)
 
     def test_cancel_kills_process(self):
         rec = Recorder(cancel_on="session", cancel=self.cancel)
