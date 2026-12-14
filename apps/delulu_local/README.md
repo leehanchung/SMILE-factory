@@ -39,6 +39,8 @@ Run `.venv/bin/python verify_local.py` to check all nine tools over stdio agains
 
 The collector saves supported local transcripts, selected editor dialogue and historical revisions. It can index missing conversations by reference from a separate nightly archive, leaving its schedule and files untouched. Files removed between scans can be missed. Raw copies may contain credentials or tool output and have no automatic expiry. Keep a separate private backup.
 
+Back up `archive.sqlite3` with the private `archive/` directory. This catalog preserves the original provider, path and file signature independently of the disposable search index. Run the collector once with the old index intact before rebuilding it so existing source records can migrate. For older copies without metadata, the scanner infers the provider from transcript records and may be unable to recover the original session identity.
+
 Use `.venv/bin/python -m delulu.recover --verify` to check primary copies on a configured Mac. Review discrepancies before using `--repair`, which rebuilds from matching originals while preserving damaged bytes. For individual recovery use `--transcript ID`, or `--find QUERY` followed by `--revision NUMBER` for separate revisions. Recovery writes to a separate folder and leaves client files untouched.
 
 ## Deprecated optional Mac viewer

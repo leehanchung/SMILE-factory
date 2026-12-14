@@ -143,22 +143,36 @@ def _mirror(path: Path, dest: Path, signature: tuple, *, repair_digest=None) -> 
 
 def archive(db: Path) -> dict:
     # Never evict a copy just because a client rotated or removed its original.
-    folder = trace_root(db.parent) / "archive"
+    folder = trace_root(db.parent.absolute()) / "archive"
     prepare(folder)
+    catalog = traces.archive_catalog(folder.parent)
+    if not catalog.exists():
+        catalog.touch(mode=0o600, exist_ok=False)
     copied = deferred = 0
     with closing(sqlite3.connect(db)) as conn:
-        conn.execute("""CREATE TABLE IF NOT EXISTS copies(
-            id TEXT PRIMARY KEY, path TEXT, inode INTEGER, size INTEGER, mtime INTEGER)""")
-        names = set(os.listdir(folder))
+        conn.execute("ATTACH DATABASE ? AS retained", (str(catalog),))
+        conn.execute("""CREATE TABLE IF NOT EXISTS retained.copies(
+            id TEXT PRIMARY KEY, path TEXT, inode INTEGER, size INTEGER, mtime INTEGER,
+            provider TEXT)""")
+        # Upgrade existing copies while the old index still has their original paths.
+        if conn.execute("SELECT 1 FROM main.sqlite_master WHERE name='copies'").fetchone():
+            conn.execute(
+                """INSERT OR IGNORE INTO retained.copies
+                SELECT c.id,c.path,c.inode,c.size,c.mtime,t.provider
+                FROM main.copies c LEFT JOIN traces t USING(id)
+                WHERE c.path != ? || c.id || '.jsonl.zst'""",
+                (str(folder) + "/",),
+            )
+        existing = {key for key, _ in traces.archive_files(folder)}
         rows = [
-            r[:5]
-            for r in conn.execute("""SELECT t.id,t.path,t.inode,t.size,t.mtime,
+            r[:6]
+            for r in conn.execute("""SELECT t.id,t.path,t.inode,t.size,t.mtime,t.provider,
             c.id IS NULL OR t.size!=c.size OR t.mtime!=c.mtime OR t.inode!=c.inode OR t.path!=c.path
-            FROM traces t LEFT JOIN copies c ON t.id=c.id
+            FROM traces t LEFT JOIN retained.copies c ON t.id=c.id
             WHERE NOT EXISTS (SELECT 1 FROM bronze_refs b WHERE b.id=t.id)""")
-            if r[5] or f"{r[0]}.jsonl.zst" not in names
+            if (r[6] or r[0] not in existing) and Path(r[1]) != folder / f"{r[0]}.jsonl.zst"
         ]
-        for key, name, inode, size, mtime in rows:
+        for key, name, inode, size, mtime, provider in rows:
             if shutil.disk_usage(folder).free < 2_000_000_000 + size:
                 deferred = len(rows) - copied
                 break
@@ -168,13 +182,15 @@ def archive(db: Path) -> dict:
                 deferred += 1
                 continue
             conn.execute(
-                "INSERT OR REPLACE INTO copies VALUES (?,?,?,?,?)", (key, name, inode, size, mtime)
+                "INSERT OR REPLACE INTO retained.copies VALUES (?,?,?,?,?,?)",
+                (key, name, inode, size, mtime, provider),
             )
             copied += 1
             if copied % 64 == 0:
                 conn.commit()
         conn.commit()
-        stored = conn.execute("SELECT count(*) FROM copies").fetchone()[0]
+        existing.update(row[0] for row in conn.execute("SELECT id FROM retained.copies"))
+        stored = len(existing)
     return {"copied": copied, "deferred": deferred, "stored": stored}
 
 
@@ -198,6 +214,8 @@ def _audit_one(path, dest, signature, repair):
         archived = _digest(dest)
     except _BAD_STREAM:
         archived = None
+    if path is None or path == dest:
+        return "archive_only" if archived is not None else "unresolved"
     try:
         state = _source_state(path, signature)
         if state == "changed":
@@ -242,18 +260,28 @@ def verify_archive(data: Path, *, repair=False) -> dict:
         "repaired": 0,
         "unresolved_ids": [],
     }
-    with (
-        (data / "scan.lock").open("rb") as lock,
-        closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn,
-    ):
+    with (data / "scan.lock").open("rb") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        for key, name, inode, size, mtime in conn.execute(
-            "SELECT id,path,inode,size,mtime FROM copies"
-        ):
+        # Older collectors recorded source signatures in the search index.
+        sources = {}
+        for catalog in (traces.archive_catalog(folder.parent), db):
+            with traces.archive_reader(catalog) as conn:
+                if conn is not None:
+                    sources = {
+                        key: (Path(name), (inode, size, mtime))
+                        for key, name, inode, size, mtime in conn.execute(
+                            "SELECT id,path,inode,size,mtime FROM copies"
+                        )
+                    }
+                    break
+        # Legacy copies may have no source signature. Check their frames only.
+        for key, _ in traces.archive_files(folder):
+            sources.setdefault(key, (None, None))
+        for key, (path, signature) in sources.items():
             if not re.fullmatch("[a-f0-9]{32}", key):
                 raise ValueError("Invalid archive ID")
             dest = folder / f"{key}.jsonl.zst"
-            result = _audit_one(Path(name), dest, (inode, size, mtime), repair)
+            result = _audit_one(path, dest, signature, repair)
             counts["checked"] += 1
             counts[result] += 1
             if result == "unresolved":

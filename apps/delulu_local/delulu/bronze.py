@@ -6,7 +6,7 @@ import stat
 from contextlib import contextmanager
 from pathlib import Path
 
-from .locations import BRONZE, trace_root
+from .locations import BRONZE
 
 ROOT = BRONZE
 MAX_FILE = 224 * 1024**2
@@ -52,17 +52,17 @@ def _candidates(root):
                 yield "agy", path, client + "/" + logs.parents[1].name
 
 
-def sources(home, data, conn, seen):
+def sources(home, conn, seen):
     """Run after live discovery so an existing source or local copy always wins."""
     root = home / ROOT
     if not root.is_dir() or root.resolve() != home.resolve() / ROOT:
         return
-    archive = trace_root(data) / "archive"
     known = set()
     for row in conn.execute(
         "SELECT id,provider,path,session_id FROM traces WHERE provider IN ('codex','claude')"
     ):
-        if row["id"] not in seen and not (archive / (row["id"] + ".jsonl.zst")).is_file():
+        # Only successfully retained copies can displace a nightly reference.
+        if row["id"] not in seen:
             continue
         path = Path(row["path"])
         if native := _identity(row["provider"], path):

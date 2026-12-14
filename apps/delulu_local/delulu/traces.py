@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import stat as stat_mode
 from contextlib import ExitStack, closing, contextmanager, suppress
 from datetime import datetime
-from itertools import chain
 from pathlib import Path
 
 from . import bronze
@@ -25,6 +25,7 @@ _SOURCE_ERRORS = (OSError, EOFError, UnicodeError) + ((zstd.ZstdError,) if zstd 
 _FIELDS = "id, provider, title, updated, cwd, session_id, path"
 _MAX_RECORD = 8 * 1024 * 1024
 _MAX_TEXT = 16_384
+_ARCHIVED = re.compile(r"[a-f0-9]{32}\.jsonl\.zst")
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS traces (
     id TEXT PRIMARY KEY, provider TEXT, title TEXT, updated REAL,
@@ -281,7 +282,102 @@ def _gemini(stream, state):
         raise OSError("Incomplete Gemini chat") from exc
 
 
-def _index(conn, provider, path, trace_id, old, *, reference=None):
+def archive_catalog(data):
+    """Source snapshots belong to the private collection, outside the search index."""
+    db = data / "archive.sqlite3"
+    for suffix in ("", "-journal", "-wal", "-shm"):
+        try:
+            info = db.with_name(db.name + suffix).lstat()
+        except FileNotFoundError:
+            continue
+        if (
+            not stat_mode.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or info.st_nlink != 1
+            or info.st_mode & 0o077
+        ):
+            raise PermissionError("Expected a private archive catalog")
+    return db
+
+
+@contextmanager
+def archive_reader(db):
+    """An interrupted first capture may have created the file but no table."""
+    if not db.exists():
+        yield None
+        return
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+        ready = conn.execute("SELECT 1 FROM sqlite_master WHERE name='copies'").fetchone()
+        yield conn if ready else None
+
+
+def archive_files(folder):
+    """Primary copies only, never preceding revisions or invalid frames."""
+    if folder.is_symlink() or not folder.is_dir():
+        return
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if _ARCHIVED.fullmatch(entry.name) and entry.is_file(follow_symlinks=False):
+                yield entry.name[:32], folder / entry.name
+
+
+def _candidates(home, data, conn, seen, remaining):
+    def originals(sources):
+        for provider, path, key in sources:
+            trace_id = hashlib.sha256(
+                f"{provider}/{key}".encode(errors="surrogateescape")
+            ).hexdigest()[:32]
+            yield provider, path, trace_id, None
+
+    yield from originals(_sources(home, data))
+    # Restore retained copies before bronze discovers duplicate native sessions.
+    # Preserve existing index rows without re-reading their compressed bytes.
+    with archive_reader(archive_catalog(data)) as catalog:
+        for trace_id, path in archive_files(data / "archive"):
+            if trace_id in seen:
+                continue
+            if (
+                trace_id in remaining
+                and not conn.execute("SELECT 1 FROM bronze_refs WHERE id=?", (trace_id,)).fetchone()
+            ):
+                remaining.pop(trace_id)
+                seen.add(trace_id)
+                continue
+            row = (
+                catalog
+                and catalog.execute(
+                    "SELECT provider,path,inode,size,mtime FROM copies WHERE id=?", (trace_id,)
+                ).fetchone()
+            )
+            # An empty snapshot denotes a legacy copy with no catalog entry.
+            yield (row[0] if row else None), path, trace_id, (row[1:] if row else ())
+    yield from originals(bronze.sources(home, conn, seen))
+
+
+def _archived_provider(path):
+    """Infer the parser for legacy copies with no source metadata."""
+    with path.open("rb") as raw, zstd.open(raw, "rb") as stream:
+        for record in _records(stream, {"offset": 0}):
+            kind = record.get("type")
+            if isinstance(record.get("payload"), dict):
+                return "codex"
+            if kind in ("session", "user/message", "assistant/message"):
+                return "deepseek"
+            if kind in ("USER_INPUT", "PLANNER_RESPONSE"):
+                return "agy"
+            if kind in ("user", "assistant") and isinstance(record.get("message"), dict):
+                return "claude"
+            if isinstance(record.get("messages"), list) and "sessionId" in record:
+                return "gemini"
+        # Gemini chats are a single, possibly indented, JSON document.
+        stream.seek(0)
+        with suppress(OSError):
+            next(_gemini(stream, {}), None)
+            return "gemini"
+    return None
+
+
+def _index(conn, provider, path, trace_id, old, *, reference=None, snapshot=None):
     stat = path.stat(follow_symlinks=False)
     if not stat_mode.S_ISREG(stat.st_mode):
         return "skipped"
@@ -293,6 +389,16 @@ def _index(conn, provider, path, trace_id, old, *, reference=None):
         if old and old["path"] != str(path):
             conn.execute("DELETE FROM traces WHERE id=?", (trace_id,))
         return "unsupported"
+    if not provider:
+        provider = _archived_provider(path)
+        if not provider:
+            return "unsupported"
+    # Read only the archive, but keep the source identity for parser selection,
+    # session defaults, timestamps, and downstream filtering of subagents.
+    if snapshot:
+        signature = snapshot
+    source = Path(signature[0])
+    modified = signature[3] / 1e9 if snapshot else stat.st_mtime
     with ExitStack() as stack:
         if reference:
             home, budget = reference
@@ -321,9 +427,9 @@ def _index(conn, provider, path, trace_id, old, *, reference=None):
             conn.execute("DELETE FROM traces WHERE id=?", (trace_id,))
             conn.execute("INSERT INTO traces(id, provider) VALUES (?,?)", (trace_id, provider))
             session = (
-                path.parents[2].name
-                if provider == "agy" and path.parent.name == "logs"
-                else path.name.split(".jsonl")[0]
+                source.parents[2].name
+                if provider == "agy" and source.parent.name == "logs"
+                else source.name.split(".jsonl")[0]
             )
             state = {
                 "title": "",
@@ -336,11 +442,11 @@ def _index(conn, provider, path, trace_id, old, *, reference=None):
         if reference:
             if compressed:
                 state["decode_budget"] = budget
-            if path.name == "audit.jsonl":
-                state["session_id"] = path.parent.name
+            if source.name == "audit.jsonl":
+                state["session_id"] = source.parent.name
         for record in (_gemini if provider == "gemini" else _records)(stream, state):
             message = _dialogue(
-                "delulu" if path.parents[1].name == "extras" else provider, record, state
+                "delulu" if source.parents[1].name == "extras" else provider, record, state
             )
             if state["mode"] == "ignore":
                 break
@@ -349,7 +455,7 @@ def _index(conn, provider, path, trace_id, old, *, reference=None):
             role, text = message
             if not state["title"]:
                 state["title"] = " ".join(text[:300].split())[:120]
-            state["updated"] = stat.st_mtime
+            state["updated"] = modified
             timestamp = (
                 record.get("timestamp")
                 or record.get("created_at")
@@ -403,28 +509,20 @@ def scan(db: Path, home: Path) -> dict[str, int]:
         roots = {root: root.resolve() for root in (home, data)}
         budget = {"remaining": bronze.MAX_SCAN}
         counts.update(bronze_files=0, bronze_deferred=0)
-        for provider, path, key in chain(
-            _sources(home, data), bronze.sources(home, app, conn, seen)
-        ):
+        for provider, path, trace_id, snapshot in _candidates(home, data, conn, seen, remaining):
             reference = path.is_relative_to(home / bronze.ROOT)
-            trace_id = hashlib.sha256(
-                f"{provider}/{key}".encode(errors="surrogateescape")
-            ).hexdigest()[:32]
             root = data if path.is_relative_to(data) else home
             if (
                 trace_id in seen
-                or (
-                    reference
-                    and trace_id in remaining
-                    and (data / "archive" / (trace_id + ".jsonl.zst")).is_file()
-                )
                 or path.is_symlink()
                 or path.resolve() != roots[root] / path.relative_to(root)
             ):
                 continue
-            seen.add(trace_id)
+            old = remaining.get(trace_id)
+            if snapshot is None:
+                seen.add(trace_id)
+                remaining.pop(trace_id, None)
             counts["files"] += 1
-            old = remaining.pop(trace_id, None)
             conn.execute("SAVEPOINT source")
             try:
                 result = _index(
@@ -434,8 +532,12 @@ def scan(db: Path, home: Path) -> dict[str, int]:
                     trace_id,
                     old,
                     reference=(home, budget) if reference else None,
+                    snapshot=snapshot,
                 )
                 counts[result] += 1
+                if snapshot is not None and result == "indexed":
+                    seen.add(trace_id)
+                    remaining.pop(trace_id, None)
                 if reference and result in ("indexed", "skipped"):
                     counts["bronze_files"] += 1
                     if result == "indexed":
@@ -447,10 +549,6 @@ def scan(db: Path, home: Path) -> dict[str, int]:
                 counts["errors"] += 1
             finally:
                 conn.execute("RELEASE source")
-        # Provider-side retention policies should not erase a locally archived conversation.
-        for key in list(remaining):
-            if (data / "archive" / f"{key}.jsonl.zst").is_file():
-                remaining.pop(key)
         conn.executemany("DELETE FROM traces WHERE id=?", ((key,) for key in remaining))
         counts["removed"] = len(remaining)
         counts["traces"] = conn.execute("SELECT count(*) FROM traces WHERE title!=''").fetchone()[0]

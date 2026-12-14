@@ -248,6 +248,45 @@ class TraceTest(unittest.TestCase):
         self.assertLess(len(messages[-1]["text"]), 50000)
 
     @unittest.skipUnless(traces.zstd, "requires stdlib compression.zstd")
+    def test_rebuilt_index_includes_retained_archives(self):
+        self.write(
+            self.codex,
+            {"type": "session_meta", "payload": {"id": "rollout", "cwd": "/tmp/work"}},
+            codex("user", "Find the narwhal"),
+        )
+        self.write(self.claude, claude("user", "retained copy"), claude("assistant", "kept"))
+        self.scan()
+        ids = {}
+        folder = self.db.parent / "archive"
+        folder.mkdir()
+        for source, query in ((self.codex, "narwhal"), (self.claude, "retained")):
+            (item,) = traces.search(self.db, query)
+            ids[item["provider"]] = item["id"]
+            copy = folder / f"{item['id']}.jsonl.zst"
+            copy.write_bytes(traces.zstd.compress(source.read_bytes()))
+            # An earlier revision must not become a separate conversation.
+            copy.with_name(f"{item['id']}.jsonl.1.zst").write_bytes(copy.read_bytes())
+            source.unlink()
+        for suffix in ("", "-wal", "-shm"):
+            Path(f"{self.db}{suffix}").unlink(missing_ok=True)
+
+        counts = self.scan()
+        self.assertEqual((counts["indexed"], counts["traces"], counts["messages"]), (2, 2, 3))
+        (item,) = traces.search(self.db, "narwhal")
+        self.assertEqual(
+            (item["id"], item["provider"], item["session_id"], item["cwd"]),
+            (ids["codex"], "codex", "rollout", "/tmp/work"),
+        )
+        self.assertEqual(item["path"], str(folder / f"{ids['codex']}.jsonl.zst"))
+        entry = traces.get(self.db, ids["claude"])
+        self.assertEqual((entry["provider"], entry["session_id"]), ("claude", "shared"))
+        self.assertEqual([m["text"] for m in entry["messages"]], ["retained copy", "kept"])
+
+        with patch.object(traces, "_index", side_effect=AssertionError("re-read a retained copy")):
+            counts = self.scan()
+        self.assertEqual((counts["removed"], counts["traces"]), (0, 2))
+
+    @unittest.skipUnless(traces.zstd, "requires stdlib compression.zstd")
     def test_compressed_codex(self):
         self.write(self.codex, codex("user", "compressible"))
         self.scan()
