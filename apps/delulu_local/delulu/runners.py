@@ -257,10 +257,36 @@ class _Parser:
 class ClaudeParser(_Parser):
     """Parses ``claude -p --output-format stream-json --verbose`` events."""
 
+    _API_ERROR_CODES = (
+        "authentication_failed",
+        "authentication_error",
+        "rate_limit",
+        "rate_limit_error",
+        "billing_error",
+        "permission_error",
+        "overloaded_error",
+    )
+
     def feed(self, event: dict[str, Any]) -> list[tuple[str, str]]:
         out: list[tuple[str, str]] = []
         self._session(event.get("session_id"), out)
+        if self.fatal:
+            return out
         etype = event.get("type")
+        error = event.get("error")
+        if etype == "error" or (
+            etype in ("assistant", "result")
+            and (
+                event.get("isApiErrorMessage")
+                or error
+                or (etype == "assistant" and event.get("is_error"))
+            )
+        ):
+            # API errors can echo prompts or credentials. Keep only recognized codes.
+            code = error.get("type") if isinstance(error, dict) else error
+            self.error = code if code in self._API_ERROR_CODES else "API error"
+            self.fatal = True
+            return out
         if etype == "system":
             if event.get("subtype") == "init":
                 out.append(("status", "Session started"))
@@ -364,31 +390,27 @@ def _child_env() -> dict[str, str]:
 
 def _terminate(proc: subprocess.Popen[bytes]) -> None:
     """SIGTERM the process group, wait a grace period, then SIGKILL it."""
-    if proc.poll() is not None:
-        return
-    try:
-        if os.name == "posix":
+    if os.name == "posix":
+        # The CLI may have exited while descendants still hold its pipes. The
+        # session leader's pid remains the process group id until the group dies.
+        with suppress(OSError):
             os.killpg(proc.pid, signal.SIGTERM)
-        else:
-            proc.terminate()
-    except ProcessLookupError, PermissionError, OSError:
-        pass
-    try:
-        proc.wait(timeout=KILL_GRACE_S)
-        return
-    except subprocess.TimeoutExpired:
-        pass
-    try:
-        if os.name == "posix":
+            deadline = time.monotonic() + KILL_GRACE_S
+            while time.monotonic() < deadline:
+                # Reap the leader so a zombie doesn't keep the group alive.
+                proc.poll()
+                os.killpg(proc.pid, 0)
+                time.sleep(POLL_INTERVAL_S)
             os.killpg(proc.pid, signal.SIGKILL)
-        else:
-            proc.kill()
-    except ProcessLookupError, PermissionError, OSError:
-        pass
-    try:
+    else:
+        with suppress(OSError):
+            proc.terminate()
+            try:
+                proc.wait(timeout=KILL_GRACE_S)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+    with suppress(subprocess.TimeoutExpired):
         proc.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        pass
 
 
 def _run_cli(
@@ -457,20 +479,20 @@ def _run_cli(
             elif now - activity[0] >= IDLE_TIMEOUT_S:
                 reason = "idle"
             if reason is not None:
-                if proc.poll() is None:
-                    state["reason"] = reason
-                    _terminate(proc)
+                state["reason"] = reason
+                _terminate(proc)
                 return
             done.wait(POLL_INTERVAL_S)
 
-    threads = [
+    io_threads = [
         threading.Thread(target=write_stdin, name=f"{provider}-stdin", daemon=True),
         threading.Thread(target=read_stderr, name=f"{provider}-stderr", daemon=True),
-        threading.Thread(target=watchdog, name=f"{provider}-watchdog", daemon=True),
     ]
-    for t in threads:
+    monitor = threading.Thread(target=watchdog, name=f"{provider}-watchdog", daemon=True)
+    for t in [*io_threads, monitor]:
         t.start()
 
+    returncode = None
     try:
         skipping = False
         while True:
@@ -500,12 +522,17 @@ def _run_cli(
             for kind, chunk in parser.feed(event):
                 emit(kind, chunk)
         returncode = proc.wait()
+        # Keep the watchdog active until inherited stderr and stdin close too.
+        for t in io_threads:
+            t.join()
     finally:
         done.set()
-        if proc.poll() is None:
-            _terminate(proc)
-        for t in threads:
-            t.join(timeout=KILL_GRACE_S + 1)
+        monitor.join()
+        if returncode is None:
+            if "reason" not in state:
+                _terminate(proc)
+            for t in io_threads:
+                t.join(timeout=KILL_GRACE_S + 1)
         for stream in (proc.stdin, proc.stdout, proc.stderr):
             try:
                 stream.close()

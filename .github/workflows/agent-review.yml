@@ -1,0 +1,93 @@
+name: Agent code review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: agent-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # Preserve the two required check names configured on main.
+    name: ${{ matrix.agent }} PR review
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        agent: [Claude, Codex]
+    env:
+      AGENT: ${{ matrix.agent }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - name: Require a same-repository review branch
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::error::Review forks on a trusted repository branch after maintainer inspection."
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Load review policy from base
+        run: |
+          git fetch --no-tags origin "$HEAD_SHA"
+          # Bootstrap only this rollout, before the policy exists on main.
+          if [ "$BASE_SHA" = "e41e70dba6976e34f5cc3e4689dc14c8607e1031" ]; then
+            git restore --source=4f6d58d5628221f7fb8f25e8f49fbd7f41d71466 -- .github/scripts/{agent_review,test_agent_review}.py
+          fi
+
+      - name: Test review policy and collect previous findings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/test_agent_review.py
+          python3 .github/scripts/agent_review.py prepare
+
+      - name: Install Claude Code
+        if: matrix.agent == 'Claude'
+        working-directory: ${{ runner.temp }}
+        run: npm install -g @anthropic-ai/claude-code@2.1.346
+
+      - name: Review with Claude
+        if: matrix.agent == 'Claude'
+        working-directory: ${{ runner.temp }}
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          claude -p --tools "" --strict-mcp-config --no-session-persistence \
+            --output-format json --json-schema "$(cat schema.json)" \
+            < prompt.txt > claude.json
+          jq -e 'select(.is_error == false) | .structured_output // empty' claude.json > verdict.json
+
+      - name: Review with the OpenAI API
+        if: matrix.agent == 'Codex'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CODEX_API_MODEL: ${{ vars.CODEX_API_MODEL }}
+        run: python3 .github/scripts/agent_review.py openai
+
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
+        id: reviewer
+        with:
+          app-id: ${{ secrets.CODEX_APP_ID }}
+          private-key: ${{ secrets.CODEX_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+
+      - name: Publish and verify this agent's decision
+        env:
+          GH_TOKEN: ${{ steps.reviewer.outputs.token }}
+          APP_SLUG: ${{ steps.reviewer.outputs.app-slug }}
+        run: python3 .github/scripts/agent_review.py publish

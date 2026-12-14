@@ -154,6 +154,26 @@ The per-app `working-directory` is how CI avoids the pre-commit
 app before it does anything, so `uv run ruff check .` picks up the
 right config automatically.
 
+## Agent approvals
+
+The required checks `Claude PR review` and `Codex PR review` each need a
+submitted approval on the PR head. Both publish under the installed
+`codex-code-reviewer` GitHub App. Read the review heading to identify the
+agent. The Codex check retains its branch protection name and uses the
+OpenAI Responses API with `CODEX_API_MODEL` (default `gpt-4.1`). The separate
+Codex GitHub connector may also leave comments. Its reactions do not count
+as approvals. No droplet login or rotating token is used by these checks.
+
+Each agent receives the full text diff and its own unanswered findings.
+An approval must explicitly cover all those findings before the publisher
+can resolve them. Discussions with replies and findings from other accounts
+need separate review. A failed check can indicate findings or a service
+failure. Inspect the review and job log, then fix and push or rerun the
+failed job. Forks need a maintainer-reviewed branch in this repository.
+The workflow runs the base revision of the policy, so changes to the
+policy itself take effect after merge. Run
+`python3 .github/scripts/test_agent_review.py` locally when changing it.
+
 ## Branch protection + the skipped-job gotcha
 
 GitHub's "Require status checks to pass before merging" rule expects
