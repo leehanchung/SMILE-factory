@@ -1,0 +1,122 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import agent_review as policy
+
+
+class ReviewTests(unittest.TestCase):
+    def setUp(self):
+        self.slug = "codex-code-reviewer"
+        self.root = {
+            "author": {"login": self.slug, "__typename": "Bot"},
+            "pullRequestReview": {"body": "**Claude review**\n\nFinding"},
+        }
+        self.thread = {
+            "isResolved": False,
+            "comments": {"totalCount": 1, "nodes": [self.root]},
+        }
+        self.verdict = {
+            "event": "APPROVE",
+            "body": "Checked fix",
+            "comments": [],
+            "resolved": ["a"],
+        }
+        self.prior = {"a": self.root}
+        self.receipt = {
+            "state": "APPROVED",
+            "user": {"login": self.slug + "[bot]"},
+            "commit_id": "head",
+            "html_url": "review",
+        }
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        (self.folder / "prior.json").write_text(json.dumps(self.prior))
+        (self.folder / "verdict.json").write_text(json.dumps(self.verdict))
+        env = patch.dict(
+            os.environ,
+            APP_SLUG=self.slug,
+            AGENT="Claude",
+            HEAD_SHA="head",
+            PR="1",
+            GITHUB_REPOSITORY="org/repo",
+        )
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_only_own_unanswered_findings(self):
+        self.assertTrue(policy.eligible(self.thread, "Claude", self.slug))
+        self.assertFalse(policy.eligible(self.thread, "Codex", self.slug))
+        self.assertFalse(policy.eligible(self.thread, "Claude", "another"))
+        for author in [None, {"login": self.slug, "__typename": "User"}]:
+            self.assertFalse(
+                policy.eligible(
+                    {
+                        "isResolved": False,
+                        "comments": {
+                            "totalCount": 1,
+                            "nodes": [dict(self.root, author=author)],
+                        },
+                    },
+                    "Claude",
+                    self.slug,
+                )
+            )
+        self.thread["comments"]["totalCount"] = 2
+        self.assertFalse(policy.eligible(self.thread, "Claude", self.slug))
+
+    def test_invalid_approvals(self):
+        for changes in (
+            {"resolved": []},
+            {"resolved": ["b"]},
+            {"comments": [{}]},
+            {"body": ""},
+            {"event": "PENDING"},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                policy.validate(dict(self.verdict, **changes), self.prior)
+
+    @patch.object(policy, "snapshot")
+    @patch.object(policy, "gh")
+    def test_requires_current_approval_before_resolving(self, gh, snapshot):
+        snapshot.return_value = self.prior
+        for changes in (
+            {"state": "COMMENTED"},
+            {"state": "PENDING"},
+            {"commit_id": "old"},
+            {"user": {"login": "other[bot]"}},
+        ):
+            gh.reset_mock()
+            gh.return_value = dict(self.receipt, **changes)
+            with self.assertRaises(RuntimeError):
+                policy.publish(self.folder)
+            gh.assert_called_once()
+
+    @patch.object(policy, "snapshot")
+    @patch.object(policy, "gh")
+    def test_changed_discussion(self, gh, snapshot):
+        snapshot.side_effect = [self.prior, {}]
+        gh.return_value = self.receipt
+        with self.assertRaises(RuntimeError):
+            policy.publish(self.folder)
+        gh.assert_called_once()
+
+    @patch.object(policy, "snapshot")
+    @patch.object(policy, "gh")
+    def test_approved(self, gh, snapshot):
+        snapshot.return_value = self.prior
+        gh.side_effect = [
+            self.receipt,
+            {"data": {"resolveReviewThread": {"thread": {"isResolved": True}}}},
+        ]
+        policy.publish(self.folder)
+        self.assertEqual(gh.call_args_list[0].kwargs["data"]["commit_id"], "head")
+        self.assertEqual(gh.call_args.args[-1], "id=a")
+
+
+if __name__ == "__main__":
+    unittest.main()
