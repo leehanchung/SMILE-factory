@@ -59,13 +59,11 @@ Raw = Callable[[str], None]
 
 PROVIDERS = ("claude", "codex", "ollama")
 
-# Timeouts (seconds). These are module-level so the app and the tests can tune them.
 TOTAL_TIMEOUT_S: float = 30 * 60
-IDLE_TIMEOUT_S: float = 10 * 60  # no stdout / no HTTP chunk for this long -> abort
+IDLE_TIMEOUT_S: float = 10 * 60
 KILL_GRACE_S: float = 3.0
 POLL_INTERVAL_S: float = 0.1
 
-# Ollama: loopback only, fixed port, never via proxy.
 OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
 MAX_OLLAMA_SESSIONS = 32
 
@@ -77,9 +75,6 @@ REDACTED = "[redacted]"
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\-]{0,127}")
 _MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/\-]{0,127}")
 _TOOL_NAME_RE = re.compile(r"[^A-Za-z0-9_.\-]")
-
-
-# --------------------------------------------------------------------------- errors
 
 
 class RunnerError(Exception):
@@ -97,8 +92,6 @@ class RunnerCancelled(RunnerError):
 class RunnerTimeout(RunnerError):
     """The run went over the total or idle timeout."""
 
-
-# --------------------------------------------------------------------------- redaction
 
 _BEARER_RE = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=\-]{8,}")
 _KV_RE = re.compile(
@@ -146,9 +139,6 @@ def _stderr_summary(data: bytes) -> str:
     return _sanitize(" | ".join(lines[-3:])) if lines else ""
 
 
-# --------------------------------------------------------------------------- validation
-
-
 def _valid_id(value: Any) -> bool:
     return isinstance(value, str) and _ID_RE.fullmatch(value) is not None
 
@@ -161,9 +151,6 @@ def _check_session_id(session_id: str | None) -> None:
 def _check_model(model: str | None) -> None:
     if model is not None and _MODEL_RE.fullmatch(model) is None:
         raise RunnerError("Invalid model name")
-
-
-# --------------------------------------------------------------------------- argv
 
 
 def tool_config():
@@ -238,9 +225,6 @@ def _resolve_command(name: str) -> list[str]:
     return [path]
 
 
-# --------------------------------------------------------------------------- parsers
-
-
 def _tool_status(name: Any) -> str:
     if isinstance(name, str) and name:
         return f"Using tool: {_TOOL_NAME_RE.sub('', name)[:64]}"
@@ -250,8 +234,9 @@ def _tool_status(name: Any) -> str:
 class _Parser:
     def __init__(self) -> None:
         self.session_id: str | None = None
-        self.error: str | None = None  # last reported error (sanitized)
-        self.fatal = False  # the stream itself said the turn failed
+        self.error: str | None = None
+        # Only an explicit failure from the stream sets this flag.
+        self.fatal = False
         self._text_emitted = False
 
     def _session(self, sid: Any, out: list[tuple[str, str]]) -> None:
@@ -356,7 +341,7 @@ class CodexParser(_Parser):
             self.fatal = True
         elif etype == "error":
             self.error = _sanitize(event.get("message") or "error")
-        elif isinstance(event.get("msg"), dict):  # legacy format
+        elif isinstance(event.get("msg"), dict):
             msg = event["msg"]
             mtype = msg.get("type")
             if mtype == "session_configured":
@@ -369,9 +354,6 @@ class CodexParser(_Parser):
             elif mtype in _CODEX_LEGACY_STATUS:
                 out.append(("status", _CODEX_LEGACY_STATUS[mtype]))
         return out
-
-
-# --------------------------------------------------------------------------- subprocess runner
 
 
 def _child_env() -> dict[str, str]:
@@ -497,7 +479,8 @@ def _run_cli(
                 break
             activity[0] = time.monotonic()
             complete = line.endswith(b"\n")
-            if skipping:  # tail of an oversized line
+            # Discard the rest of an oversized record before parsing another.
+            if skipping:
                 skipping = not complete
                 continue
             if not complete and len(line) >= MAX_LINE_BYTES:
@@ -511,7 +494,7 @@ def _run_cli(
             try:
                 event = json.loads(text)
             except ValueError:
-                continue  # non-JSON noise is never forwarded
+                continue
             if not isinstance(event, dict):
                 continue
             for kind, chunk in parser.feed(event):
@@ -544,8 +527,6 @@ def _run_cli(
         raise RunnerError(f"{provider} exited with status {returncode}: {detail}", session_id=sid)
     return sid
 
-
-# --------------------------------------------------------------------------- ollama
 
 _OLLAMA_SESSIONS: OrderedDict[str, list[dict[str, str]]] = OrderedDict()
 _OLLAMA_LOCK = threading.Lock()
@@ -709,9 +690,6 @@ def _run_ollama(
     return new_id
 
 
-# --------------------------------------------------------------------------- public API
-
-
 def run(
     provider: str,
     prompt: str,
@@ -753,6 +731,7 @@ def run(
         parser = CodexParser()
         label = "Codex"
     if session_id:
-        parser.session_id = session_id  # don't re-emit an unchanged id on resume
+        # Avoid emitting the same session ID again on resume.
+        parser.session_id = session_id
     emit("status", f"Resuming {label} session" if session_id else f"Starting {label}")
     return _run_cli(provider, argv, prompt, workdir, emit, cancel, raw, parser)

@@ -36,7 +36,7 @@ class TeamTests(unittest.TestCase):
         if planning:
             output = self.plan
         else:
-            self.barrier.wait()  # Neither worker can finish until both have started.
+            self.barrier.wait()
             output = self.workers[provider]
         if isinstance(output, Exception):
             emit("assistant", "partial output")

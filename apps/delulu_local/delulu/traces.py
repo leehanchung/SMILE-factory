@@ -17,7 +17,7 @@ from .locations import trace_root
 
 try:
     from compression import zstd
-except ImportError:  # Python < 3.14
+except ImportError:
     zstd = None
 
 _INVALID_RECORD = (ValueError, RecursionError)
@@ -247,8 +247,9 @@ def _records(stream, state):
         try:
             record = json.loads(line)
         except _INVALID_RECORD:
+            # The writer may still be appending to the final record.
             if not line.endswith(b"\n"):
-                return  # Writer is still appending to this line.
+                return
         else:
             if isinstance(record, dict):
                 yield record

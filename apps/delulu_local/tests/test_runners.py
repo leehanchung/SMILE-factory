@@ -168,9 +168,6 @@ class Recorder:
         return json.dumps(self.events)
 
 
-# --------------------------------------------------------------------------- parsers
-
-
 class ClaudeParserTests(unittest.TestCase):
     def test_stream_emits_text_status_session_only(self):
         p = runners.ClaudeParser()
@@ -296,9 +293,6 @@ class CodexParserTests(unittest.TestCase):
         )
 
 
-# --------------------------------------------------------------------------- argv / validation / redaction
-
-
 class ArgvTests(unittest.TestCase):
     def test_claude_new(self):
         args = runners.claude_args(None, None)
@@ -406,9 +400,6 @@ class RedactTests(unittest.TestCase):
         self.assertEqual(runners.redact(sid), sid)
 
 
-# --------------------------------------------------------------------------- subprocess end-to-end with a fake CLI
-
-
 class FakeCliTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -461,7 +452,7 @@ class FakeCliTests(unittest.TestCase):
         self.assertEqual(rec.events[0], ("status", "Starting Claude"))
         self.assertNotIn(FAKE_SECRET, rec.all_text())
         self.assertEqual(len(rec.raw), len(fixture))
-        self.assertIn(FAKE_SECRET, "".join(rec.raw))  # raw capture keeps everything
+        self.assertIn(FAKE_SECRET, "".join(rec.raw))
         r = self.recorded()
         self.assertEqual(r["argv"], runners.claude_args(None, None))
         self.assertEqual(r["stdin"], "What's up?\n--not-a-flag")
@@ -564,14 +555,11 @@ class FakeCliTests(unittest.TestCase):
             os.kill(self.recorded()["pid"], 0)
 
 
-# --------------------------------------------------------------------------- ollama with a local fake server
-
-
 class _OllamaHandler(BaseHTTPRequestHandler):
     requests: ClassVar[list] = []
     mode = "ok"
 
-    def log_message(self, *args):  # silence
+    def log_message(self, *args):
         pass
 
     def do_POST(self):

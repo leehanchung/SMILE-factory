@@ -60,7 +60,6 @@ class TestRootAndPathSecurity(unittest.TestCase):
             vault.search(sym_root, "hi")
         with self.assertRaises(ValueError):
             vault.read(sym_root, "a.md")
-        # Trailing slash on symlinked root passed as str
         with self.assertRaises(ValueError):
             vault.search(f"{sym_root}/", "hi")  # type: ignore[arg-type]
 
@@ -74,7 +73,6 @@ class TestRootAndPathSecurity(unittest.TestCase):
         with self.assertRaises(ValueError):
             vault.search(123, "hi")  # type: ignore[arg-type]
 
-        # str root to valid directory works
         _write_text(self.root, "ok.md", "needle")
         res = vault.search(str(self.root), "needle")  # type: ignore[arg-type]
         self.assertEqual([r["path"] for r in res], ["ok.md"])
@@ -103,7 +101,8 @@ class TestRootAndPathSecurity(unittest.TestCase):
             ".md",
             "plain.txt",
             "sub/ok.md\x00.md",
-            "a" * 4094 + ".md",  # 4097 chars > _MAX_PATH_CHARS (4096)
+            # Including the extension puts this path one character over the limit.
+            "a" * 4094 + ".md",
         ]
         for p in bad_value_paths:
             with self.subTest(path=p[:60]), self.assertRaises(ValueError):
@@ -126,12 +125,10 @@ class TestRootAndPathSecurity(unittest.TestCase):
         os.symlink(self.root, self.root / "loop_dir")
         os.symlink(self.root / "missing_target.md", self.root / "broken.md")
 
-        # search must skip all symlinks and not infinite-loop
         self.assertEqual(vault.search(self.root, "unique_outside_token"), [])
         res = vault.search(self.root, "inside_token")
         self.assertEqual([r["path"] for r in res], ["real.md"])
 
-        # read must reject all symlink paths
         for sym_rel in (
             "link_outside.md",
             "link_inside.md",
@@ -143,7 +140,6 @@ class TestRootAndPathSecurity(unittest.TestCase):
                 vault.read(self.root, sym_rel)
 
     def test_fifo_and_directory_ending_in_md_do_not_hang_or_read(self) -> None:
-        # Directory named notes.md/
         (self.root / "folder.md").mkdir()
         _write_text(self.root, "folder.md/inside.md", "folder_md_hit")
 
@@ -152,12 +148,10 @@ class TestRootAndPathSecurity(unittest.TestCase):
         with self.assertRaises(ValueError):
             vault.read(self.root, "folder.md")
 
-        # Intermediate regular file in path
         _write_text(self.root, "reg.md", "body")
         with self.assertRaises(FileNotFoundError):
             vault.read(self.root, "reg.md/child.md")
 
-        # Named pipe (FIFO) ending in .md
         if hasattr(os, "mkfifo"):
             fifo = self.root / "pipe.md"
             os.mkfifo(fifo)
@@ -166,10 +160,8 @@ class TestRootAndPathSecurity(unittest.TestCase):
                 vault.read(self.root, "pipe.md")
 
     def test_depth_boundary_32_vs_33(self) -> None:
-        # Depth 32 (32 nested dirs + filename = 33 parts) is allowed
         deep32 = "/".join(f"d{i}" for i in range(32)) + "/ok32.md"
         _write_text(self.root, deep32, "depth32_marker")
-        # Depth 33 (33 nested dirs + filename = 34 parts) exceeds _MAX_DEPTH
         deep33 = "/".join(f"d{i}" for i in range(33)) + "/too_deep33.md"
         _write_text(self.root, deep33, "depth33_marker")
 
@@ -198,7 +190,6 @@ class TestRootAndPathSecurity(unittest.TestCase):
         self.assertEqual(vault.read(self.root, "UPPER.MD"), "uppercase_ext_token")
         self.assertEqual(vault.read(self.root, "Mixed.Md"), "mixed_ext_token")
 
-        # Unreadable file and directory skipped by search without raising
         locked_file = _write_text(self.root, "locked.md", "locked_secret_token")
         locked_dir = self.root / "locked_dir"
         locked_dir.mkdir()
@@ -206,7 +197,7 @@ class TestRootAndPathSecurity(unittest.TestCase):
         os.chmod(locked_file, 0)
         os.chmod(locked_dir, 0)
         try:
-            # Skip assertion if running as root where chmod 0 is still readable
+            # Root can read files even with mode 000.
             if os.geteuid() != 0:
                 self.assertEqual(vault.search(self.root, "locked_secret_token"), [])
                 self.assertEqual(vault.search(self.root, "locked_dir_token"), [])
@@ -217,8 +208,7 @@ class TestRootAndPathSecurity(unittest.TestCase):
             os.chmod(locked_file, stat.S_IRUSR | stat.S_IWUSR)
 
     def test_backslash_in_posix_filename_search_vs_read_mismatch(self) -> None:
-        # On POSIX, backslash is a legal filename char.
-        # search() returns it, while read() rejects '\' in _validate_relative_md_path.
+        # POSIX allows backslashes in filenames, but read() rejects them.
         _write_text(self.root, "foo\\bar.md", "backslash_filename_token")
         res = vault.search(self.root, "backslash_filename_token")
         self.assertEqual([r["path"] for r in res], ["foo\\bar.md"])
@@ -259,7 +249,6 @@ class TestNonAsciiAndUnicode(unittest.TestCase):
         self.assertIn("🍜", vault.read(self.root, "日本語/ノート.md"))
 
     def test_nfc_vs_nfd_matching(self) -> None:
-        # NFD in file content and filename, NFC in query (and vice versa)
         nfd_cafe = "Cafe\u0301"
         nfc_cafe = "Caf\u00e9"
         _write_text(self.root, f"{nfd_cafe}.md", f"Visit {nfd_cafe} in Zu\u0308rich")
@@ -273,7 +262,6 @@ class TestNonAsciiAndUnicode(unittest.TestCase):
         self.assertIn("Zürich", res_zurich[0]["snippet"])
 
     def test_casefold_expansion_strasse_and_snippet_drift(self) -> None:
-        # Simple casefold: ß <-> ss
         _write_text(self.root, "berlin.md", "Walking on Friedrichstraße today.")
         _write_text(self.root, "ascii_note.md", "Walking on strasse today.")
 
@@ -288,8 +276,7 @@ class TestNonAsciiAndUnicode(unittest.TestCase):
             ["ascii_note.md", "berlin.md"],
         )
 
-        # Edge case: linear offset approximation in _find_match_position drifts
-        # when 1->2 casefold expansions (ß -> ss) are concentrated before the match.
+        # Each ß expands to ss, skewing the estimated match offset in the original text.
         skewed = "ß" * 500 + " TARGETSTRASSE_ß " + "x" * 5000
         _write_text(self.root, "skewed.md", skewed)
         res_skew = vault.search(self.root, "targetstrasse_ss")
@@ -299,7 +286,6 @@ class TestNonAsciiAndUnicode(unittest.TestCase):
         self.assertIn("TARGETSTRASSE_ß", snippet)
 
     def test_invalid_utf8_and_multibyte_64k_boundary(self) -> None:
-        # Invalid UTF-8 bytes in file
         _write_bytes(self.root, "corrupt.md", b"\xff\xfe valid_ascii_marker \x80\x81")
         text = vault.read(self.root, "corrupt.md")
         self.assertIn("\ufffd", text)
@@ -315,14 +301,12 @@ class TestNonAsciiAndUnicode(unittest.TestCase):
         self.assertIn("龍 tail", res_dragon[0]["snippet"])
 
     def test_read_bounded_with_multibyte_and_crlf(self) -> None:
-        # 40,000 4-byte emojis -> read() must return exactly 32,000 chars (not bytes)
         emojis = "🚀" * 40_000
         _write_text(self.root, "emojis.md", emojis)
         out = vault.read(self.root, "emojis.md")
         self.assertEqual(len(out), vault.MAX_READ_CHARS)
         self.assertEqual(out, "🚀" * vault.MAX_READ_CHARS)
 
-        # CRLF normalized to LF
         _write_bytes(self.root, "crlf.md", b"line1\r\nline2\r\n")
         self.assertEqual(vault.read(self.root, "crlf.md"), "line1\nline2\n")
 
@@ -362,17 +346,14 @@ class TestLimitingAndRanking(unittest.TestCase):
 
         res_over = vault.search(self.root, "shared_content_term", limit=500)
         self.assertEqual(len(res_over), vault.MAX_LIMIT)
-        # All have equal score -> deterministic ascending path order
         paths = [r["path"] for r in res_over]
         self.assertEqual(paths, [f"note_{i:03d}.md" for i in range(vault.MAX_LIMIT)])
 
     def test_title_outranks_content_and_pruning_boundary(self) -> None:
-        # Exact title match + no content hit (score >= 1420)
         _write_text(self.root, "quantum.md", "unrelated body text")
-        # Content-only max possible score (315): phrase + all tokens + combined + heading + freq
+        # Saturate all five content bonuses to test the pruning bound.
         max_content = "# quantum\n" + ("quantum " * 20)
         _write_text(self.root, "z_content.md", max_content)
-        # Partial path match (score 80 or 150) + max content
         _write_text(self.root, "quantum/sub.md", max_content)
 
         res = vault.search(self.root, "quantum", limit=2)
@@ -382,7 +363,7 @@ class TestLimitingAndRanking(unittest.TestCase):
 
     def test_query_token_cap_16_and_512_char_cap(self) -> None:
         _write_text(self.root, "target.md", "unique_seventeenth_word")
-        # 16 repeated tokens before the real word get sliced before deduplication!
+        # The token cap applies before deduplication.
         q_repeated = ("dup " * 16) + "unique_seventeenth_word"
         res_rep = vault.search(self.root, q_repeated)
         self.assertEqual(res_rep, [])
@@ -451,7 +432,6 @@ class TestLongObsidianMarkdown(unittest.TestCase):
         note_text = self._make_long_obsidian_note(120, "late_tail_obsidian_needle")
         _write_text(self.root, "Atlas.md", note_text)
 
-        # Early term (within 64 KiB) is found
         early = vault.search(self.root, "early_obsidian_needle")
         self.assertEqual([r["path"] for r in early], ["Atlas.md"])
         self.assertIn("early_obsidian_needle", early[0]["snippet"])
@@ -462,7 +442,6 @@ class TestLongObsidianMarkdown(unittest.TestCase):
         self.assertIn("Found only at tail: late_tail_obsidian_needle", late[0]["snippet"])
         self.assertLessEqual(len(late[0]["snippet"]), vault.MAX_SNIPPET_CHARS)
 
-        # read() caps at MAX_READ_CHARS (32,000 chars)
         content = vault.read(self.root, "Atlas.md")
         self.assertEqual(len(content), vault.MAX_READ_CHARS)
         self.assertTrue(content.startswith("---\ntitle: Project Atlas Architecture"))
@@ -499,7 +478,6 @@ class TestLongObsidianMarkdown(unittest.TestCase):
         self.assertIn("marker", results[0]["snippet"])
 
     def test_frontmatter_stripping_edge_cases(self) -> None:
-        # 1. Normal frontmatter (<2048 chars) is stripped for title-only match
         _write_text(
             self.root,
             "ShortFM.md",
@@ -509,7 +487,6 @@ class TestLongObsidianMarkdown(unittest.TestCase):
         self.assertEqual(len(res_short), 1)
         self.assertEqual(res_short[0]["snippet"], "Actual body content here.")
 
-        # 2. Long Obsidian frontmatter (>2048 chars) is NOT stripped by _strip_frontmatter
         long_aliases = "\n".join(f"  - alias_{i:04d}_long_name" for i in range(120))
         long_fm = f"---\naliases:\n{long_aliases}\n---\nReal body after long frontmatter."
         self.assertGreater(long_fm.index("Real body"), 2048)
@@ -518,13 +495,12 @@ class TestLongObsidianMarkdown(unittest.TestCase):
         self.assertEqual(len(res_long), 1)
         self.assertTrue(res_long[0]["snippet"].startswith("--- aliases:"))
 
-        # 3. Empty frontmatter '---\n---\nBody' is NOT stripped (regex requires 2 newlines)
+        # The frontmatter regex needs a newline on both sides of the metadata.
         _write_text(self.root, "EmptyFM.md", "---\n---\nBody after empty fm.")
         res_empty = vault.search(self.root, "EmptyFM")
         self.assertEqual(len(res_empty), 1)
         self.assertTrue(res_empty[0]["snippet"].startswith("--- ---"))
 
-        # 4. Leading whitespace > 720 chars produces empty snippet on title-only match
         _write_text(self.root, "LeadSpace.md", (" " * 800) + "Hidden after spaces")
         res_ws = vault.search(self.root, "LeadSpace")
         self.assertEqual(len(res_ws), 1)
@@ -540,7 +516,6 @@ class TestPerformance(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_synthetic_vault_performance_and_long_files(self) -> None:
-        # Build 1,000 short notes + 40 long (~200 KiB) Obsidian notes (~8 MiB total)
         for i in range(1000):
             folder = f"folder_{i % 20:02d}"
             _write_text(
@@ -558,14 +533,12 @@ class TestPerformance(unittest.TestCase):
                 f"---\ntitle: Big {j}\n---\n{long_block}{extra}",
             )
 
-        # 1. Title-match search (pruning fast path)
         t0 = time.perf_counter()
         res_title = vault.search(self.root, "note_0500", limit=10)
         dt_title = time.perf_counter() - t0
         self.assertEqual(res_title[0]["path"], "folder_00/note_0500.md")
         self.assertLess(dt_title, 2.0, f"Title search too slow: {dt_title:.3f}s")
 
-        # 2. Content-only search across all 1,040 files
         t0 = time.perf_counter()
         res_content = vault.search(self.root, "perf_tail_match", limit=10)
         dt_content = time.perf_counter() - t0
@@ -573,14 +546,12 @@ class TestPerformance(unittest.TestCase):
         self.assertIn("Special perf_tail_match here", res_content[0]["snippet"])
         self.assertLess(dt_content, 5.0, f"Content search too slow: {dt_content:.3f}s")
 
-        # 3. Non-ASCII miss across all 1,040 files
         t0 = time.perf_counter()
         res_nonascii = vault.search(self.root, "存在しないキーワード", limit=10)
         dt_nonascii = time.perf_counter() - t0
         self.assertEqual(res_nonascii, [])
         self.assertLess(dt_nonascii, 5.0, f"Non-ASCII miss too slow: {dt_nonascii:.3f}s")
 
-        # 4. Bounded read on 200 KiB+ note
         t0 = time.perf_counter()
         text = vault.read(self.root, "long/big_00.md")
         dt_read = time.perf_counter() - t0

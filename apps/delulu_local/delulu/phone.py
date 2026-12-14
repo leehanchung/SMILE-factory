@@ -114,7 +114,8 @@ def connect(provider, key=""):
                 try:
                     chunk = os.read(fd, 65536)
                 except OSError as exc:
-                    if exc.errno == errno.EIO:  # PTY hangup on Linux
+                    # Linux reports a PTY hangup as EIO.
+                    if exc.errno == errno.EIO:
                         break
                     raise
                 if not chunk:
