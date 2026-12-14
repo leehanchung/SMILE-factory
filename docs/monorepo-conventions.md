@@ -83,9 +83,8 @@ and they all have to agree for the pipeline to be coherent.
 Our config has a single ruff setup (`v0.17.5`, `ruff` + `ruff-format`)
 scoped by path to the active Python projects:
 
-- `files: ^(apps|training)/.*\.py$` — runs on everything under `apps/`
-  and `training/`. Both trees are uv-managed and share this one modern
-  ruff pin. (LoRA used to be linted by a separate legacy ruff hook at
+- `files: ^(apps|training|tools/datagen)/.*\.py$` — runs on Python files under
+  `apps/`, `training/` and `tools/datagen/`. These projects share one Ruff pin. (LoRA used to be linted by a separate legacy ruff hook at
   the repo root; the Poetry→uv migration folded it into this one.)
 
 The key detail: pre-commit's ruff binary lives in its own isolated

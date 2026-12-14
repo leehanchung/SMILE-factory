@@ -40,7 +40,7 @@ repos:
         args:
         - --py3-plus
         - --keep-runtime-typing
-# Modern ruff scoped to apps/ and training/. Each sub-project's
+# Modern ruff scoped to apps/, training/ and tools/datagen/. Each sub-project's
 # pyproject.toml supplies its own ruff config via per-file-style
 # discovery. Version should match the ruff each sub-project's uv.lock
 # resolves (see docs/monorepo-conventions.md).
@@ -48,10 +48,10 @@ repos:
     rev: v0.17.5
     hooks:
     -   id: ruff
-        files: ^(apps|training)/.*\.py$
+        files: ^(apps|training|tools/datagen)/.*\.py$
         args: [--fix]
     -   id: ruff-format
-        files: ^(apps|training)/.*\.py$
+        files: ^(apps|training|tools/datagen)/.*\.py$
 # Conventional Commits on every local commit message. Keep the type list
 # in sync with .github/workflows/pr-title.yml and CLAUDE.md. Merge,
 # fixup! and squash! commits are allowed (no --strict).

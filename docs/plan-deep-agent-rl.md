@@ -37,7 +37,7 @@ avoided):
 | Reward = flat per-task registry, dispatched by `data_source` | Search-R1, DR-Tulu | **Adopt** (`dr_agent.rewards`) |
 | Two-phase eval: generate rollouts → JSON → score offline | DeepResearcher, StepFun | **Adopt** (`eval/`) |
 | One folder per benchmark + shared `samplers/` | DR-Tulu, QUEST | **Adopt** |
-| `core/` base + `domains/<name>/` subclasses for data-gen | chroma | **Adopt** (`apps/datagen`) |
+| `core/` base + `domains/<name>/` subclasses for data-gen | chroma | **Adopt** (`tools/datagen`) |
 | Vendoring the whole RL engine into the tree | Search-R1, DeepResearcher, DR-Tulu | **Avoid** — slime is a pinned Docker image |
 | Tool code duplicated 3–4× across stages | QUEST | **Avoid** — `libs/` is the single source |
 | Hyperparameters in giant `.sh` override blobs | most | **Avoid** — versioned YAML configs |
@@ -54,7 +54,7 @@ libs/dr_agent/              shared agent loop + tools + reward registry + prompt
                             cross-project import surface)
 services/search_server/     tool/search HTTP service (/search /retrieve /visit);
                            heavy retrieval deps (bm25/faiss) isolated here
-apps/datagen/               core/ stage base-classes + domains/<name>/ pipelines;
+tools/datagen/               core/ stage base-classes + domains/<name>/ pipelines;
                            output conforms to the dr_agent scoring schema
 eval/                       standalone two-phase harness (generate → score);
                            benchmarks/<name>/ + shared samplers/
@@ -66,7 +66,7 @@ training/lora_instruct/     existing SFT recipe (uv)
 Data flow:
 
 ```
-apps/datagen ──tasks(jsonl, w/ ground truth)──► training/rl_deepresearch ──► policy
+tools/datagen ──tasks(jsonl, w/ ground truth)──► training/rl_deepresearch ──► policy
        │                                              │  (slime: Megatron+SGLang)
        │                                              ▼
        └──────────────────────────────────────► eval/ (generate → score)
