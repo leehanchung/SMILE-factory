@@ -7,23 +7,22 @@ import re
 import subprocess
 import sys
 import tokenize
+from functools import cache
 from pathlib import PurePosixPath
 
-from pygments.lexers import get_lexer_by_name
-from pygments.token import Comment
+import tree_sitter_bash
+import tree_sitter_javascript
+import tree_sitter_swift
+import tree_sitter_typescript
+from tree_sitter import Language, Parser, Query, QueryCursor
 
-LEXERS = {
-    "swift": "swift",
-    "sh": "bash",
-    "bash": "bash",
-    "js": "javascript",
-    "cjs": "javascript",
-    "mjs": "javascript",
-    "jsx": "jsx",
-    "ts": "typescript",
-    "mts": "typescript",
-    "cts": "typescript",
-    "tsx": "tsx",
+GRAMMARS = {
+    "swift": tree_sitter_swift.language,
+    "sh": tree_sitter_bash.language,
+    "bash": tree_sitter_bash.language,
+    **dict.fromkeys(("js", "jsx", "cjs", "mjs"), tree_sitter_javascript.language),
+    **dict.fromkeys(("ts", "mts", "cts"), tree_sitter_typescript.language_typescript),
+    "tsx": tree_sitter_typescript.language_tsx,
 }
 DIRECTIVE = re.compile(
     r"#\s*(?:noqa(?:\s*:\s*[A-Z]+\d+(?:,\s*[A-Z]+\d+)*)?"
@@ -63,7 +62,7 @@ def changes(revisions):
         if status.startswith(("R", "C")):
             path = next(fields)
         suffix = PurePosixPath(os.fsdecode(path)).suffix.lower().lstrip(".")
-        if mode.startswith("100") and (suffix in LEXERS or suffix in {"py", "pyi"}):
+        if mode.startswith("100") and (suffix in GRAMMARS or suffix in {"py", "pyi"}):
             yield os.fsdecode(path), suffix, old, new
 
 
@@ -77,6 +76,15 @@ def added_lines(old, new):
     return lines
 
 
+@cache
+def parser_for(suffix):
+    language = Language(GRAMMARS[suffix]())
+    query = "(comment) @comment"
+    if suffix == "swift":
+        query += " (multiline_comment) @comment"
+    return Parser(language), Query(language, query)
+
+
 def comments(body, suffix):
     if suffix in {"py", "pyi"}:
         for token in tokenize.tokenize(io.BytesIO(body).readline):
@@ -88,22 +96,16 @@ def comments(body, suffix):
                 yield token.start[0]
         return
 
-    source = body.decode("utf-8-sig")
-    line = 1
-    has_code = False
-    in_comment = False
-    for _, kind, value in get_lexer_by_name(LEXERS[suffix]).get_tokens_unprocessed(
-        source
-    ):
-        comment = kind in Comment.Single or kind in Comment.Multiline
-        if comment and has_code and not in_comment:
-            yield line
-        in_comment = comment
-        if "\n" in value:
-            line += value.count("\n")
-            has_code = False
-        if not comment and value.rsplit("\n", 1)[-1].strip():
-            has_code = True
+    parser, query = parser_for(suffix)
+    tree = parser.parse(body)
+    nodes = QueryCursor(query).captures(tree.root_node).get("comment", ())
+    for node in nodes:
+        row, column = node.start_point
+        prefix = body[node.start_byte - column : node.start_byte].strip()
+        if prefix == b"{" and node.parent.type == "jsx_expression":
+            continue
+        if prefix:
+            yield row + 1
 
 
 def main():

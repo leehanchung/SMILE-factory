@@ -113,6 +113,22 @@ class InlineCommentsTest(unittest.TestCase):
         self.assertIn("new name.py:2", result)
         self.assertNotIn("new name.py:1", result)
 
+    def test_language_specific_comment_boundaries(self):
+        self.stage(
+            "raw.swift",
+            'let s = #"quote " // literal"#\nlet v = 2 /* outer /* nested */ */\n',
+        )
+        self.stage(
+            "view.tsx",
+            "const a = <div>\n  {/* standalone */}\n  <p>https://example.org</p>\n  <p>ok {/* inline */}</p>\n</div>\n",
+        )
+        self.stage("shell.sh", "cat <<'EOF' # opener\nkey=value # literal\nEOF\n")
+        result = self.check_cli("--staged", fails=True)
+        self.assertEqual(
+            {line.split(": ", 1)[0] for line in result.splitlines()},
+            {"raw.swift:2", "view.tsx:4", "shell.sh:1"},
+        )
+
     def test_ci_ignores_changes_unique_to_base_branch(self):
         self.git("checkout", "-qb", "upstream")
         self.stage("existing.py", "value = 1\n")

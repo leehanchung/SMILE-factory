@@ -21,15 +21,14 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Install pinned Pygments
+      - name: Install pre-commit
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
-          printf '%s\n' 'pygments==2.21.0 --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9' > "$RUNNER_TEMP/requirements.txt"
-          "$RUNNER_TEMP/venv/bin/python" -m pip install --disable-pip-version-check --no-deps --only-binary :all: --require-hashes -r "$RUNNER_TEMP/requirements.txt"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --disable-pip-version-check pre-commit==4.5.1
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: Test inline comment checker
-        run: python3 tools/quality/test_inline_comments.py
+        run: pre-commit run inline-comments-tests --hook-stage manual --all-files
       - name: Check inline comments
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        run: python3 tools/quality/inline_comments.py --base "$BASE"
+        run: pre-commit run inline-comments --from-ref "$BASE" --to-ref HEAD
