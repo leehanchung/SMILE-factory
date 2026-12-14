@@ -12,12 +12,12 @@ Each project owns its own Makefile and tooling — there is no repo-wide `poetry
 
 ## Working in the monorepo
 
-The repo is category-first: `apps/` (production services, `apps/scrapers`), `training/` (reusable SFT/RLHF recipes), `data/` (ignored
+The repo is category-first: `apps/` (production services), `training/` (reusable SFT/RLHF recipes), `data/` (ignored
 local datasets and private state), `services/` (runtime application services, e.g. the search/tool HTTP
 server), `infra/` (shared infra/deployment, e.g. the managed-agents platform),
 `libs/` (shared cross-project packages, e.g. `dr_agent`), plus `docs/` (all
 reference + plan docs, including cross-cutting PRDs under `docs/prd/`) and
-`eval/` (the deep-research evaluation harness), and `tools/` (developer tooling, including `tools/datagen` for synthetic training and evaluation tasks and `tools/hstack`, the shared skills plugin for Claude Code, Codex and Cursor). Note `services/` (runtime
+`eval/` (the deep-research evaluation harness), and `tools/` (developer tooling, including `tools/datagen` for synthetic training and evaluation tasks, `tools/scrapers` for job postings, and `tools/hstack`, the shared skills plugin for Claude Code, Codex and Cursor). Note `services/` (runtime
 services) is distinct from `infra/` (deployment/infrastructure). Most tasks are
 scoped to a single project — work from that project's directory, not the repo
 root:

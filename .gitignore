@@ -13,7 +13,7 @@ out/
 lora-redpajama/
 
 # Scraped job data
-/apps/scrapers/job_postings/
+/tools/scrapers/job_postings/
 
 # Dev environment files
 .venv/
