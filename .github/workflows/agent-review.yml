@@ -46,7 +46,7 @@ jobs:
           git fetch --no-tags origin "$HEAD_SHA"
           # Bootstrap only this rollout, before the policy exists on main.
           if [ "$BASE_SHA" = "e41e70dba6976e34f5cc3e4689dc14c8607e1031" ]; then
-            git restore --source=1f5730b6609ab517ca0568ac654690c5a741bd62 -- .github/scripts/{agent_review,test_agent_review}.py
+            git restore --source=4f6d58d5628221f7fb8f25e8f49fbd7f41d71466 -- .github/scripts/{agent_review,test_agent_review}.py
           fi
 
       - name: Test review policy and collect previous findings

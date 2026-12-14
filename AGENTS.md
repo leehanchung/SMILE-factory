@@ -27,4 +27,15 @@ All docs live under [`docs/`](docs/README.md) (reference + plan docs; cross-cutt
 - Commits + PR titles: [Conventional Commits](https://www.conventionalcommits.org/) (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `build`, `perf`, `style`, plus a local `prd` type for changes under a `prd/` directory -- cross-cutting `docs/prd/` or per-app `apps/<app>/prd/`). Squash-merge uses the PR title, so it must be conventional.
 - Only commit, push, or open PRs when explicitly asked. Never merge PRs -- that's a human call.
 
+## PR review loop
+
+When asked to make a PR, push the branch and open it for review. The authoring
+agent owns fixes and tests. Code review agents own review decisions, approvals
+and resolution of their findings. Never approve your own work or close an
+unverified discussion. Read the current review threads after each push, fix
+the issues, push again and wait for fresh reviews. Continue until both required
+checks have verified approvals for the current commit and every conversation
+is resolved. Report any outstanding human decision or service failure. Leave
+the merge to a human.
+
 ## Imported Claude Cowork project instructions
