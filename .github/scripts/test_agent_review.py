@@ -35,6 +35,7 @@ class ReviewTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.folder = Path(temp.name)
+        (self.folder / "anchors.json").write_text("{}")
         (self.folder / "prior.json").write_text(json.dumps(self.prior))
         (self.folder / "verdict.json").write_text(json.dumps(self.verdict))
         env = patch.dict(
@@ -68,6 +69,17 @@ class ReviewTests(unittest.TestCase):
             )
         self.thread["comments"]["totalCount"] = 2
         self.assertFalse(policy.eligible(self.thread, "Claude", self.slug))
+
+    def test_diff_anchors(self):
+        diff = "--- a/x\n+++ /dev/null\n@@ -4 +0,0 @@\n-gone\ndiff --git a/y b/y\n--- a/y\n+++ b/y\n@@ -2,2 +2,2 @@\n same\n-old\n+new"
+        prompt, anchors = policy.numbered_diff(diff)
+        self.assertIn("[3] +new", prompt)
+        self.assertEqual(anchors["1"], {"path": "x", "side": "LEFT", "line": 4})
+        self.assertEqual(anchors["3"], {"path": "y", "side": "RIGHT", "line": 3})
+
+    def test_new_findings_need_threads(self):
+        with self.assertRaises(ValueError):
+            policy.validate(dict(self.verdict, event="COMMENT"), self.prior)
 
     def test_invalid_approvals(self):
         for changes in (
