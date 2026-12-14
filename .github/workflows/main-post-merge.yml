@@ -39,7 +39,7 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           # uv projects with a standard `make check` + pytest layout.
-          ALL="apps/delulu_discord apps/delulu_sandbox_modal libs/dr_agent services/search_server data/datagen training/rl_deepresearch"
+          ALL="apps/delulu_discord apps/delulu_sandbox_modal libs/dr_agent services/search_server tools/datagen training/rl_deepresearch"
 
           if [ "$EVENT" = "workflow_dispatch" ] \
              || [ -z "$BEFORE" ] \

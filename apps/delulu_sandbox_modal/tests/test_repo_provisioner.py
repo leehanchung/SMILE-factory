@@ -15,10 +15,38 @@ directory. Cheap insurance.
 from __future__ import annotations
 
 import os
+from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from delulu_sandbox_modal.repo_provisioner import _parse_repo_url
+
+
+def test_owner_provisioning_ignores_legacy_cache(tmp_path, monkeypatch):
+    from delulu_sandbox_modal import repo_provisioner as repos
+
+    repo = "github.com/alice/api.git"
+    legacy = tmp_path / "repo-cache" / repo
+    legacy.mkdir(parents=True)
+    (legacy / "config").write_text("legacy fixture")
+    assert repos.REPO_CACHE_ROOT == "/vol/owner-v1-repo-cache"
+    root = tmp_path / Path(repos.REPO_CACHE_ROOT).name
+    monkeypatch.setattr(repos, "REPO_CACHE_ROOT", str(root))
+    monkeypatch.setattr(repos, "WORKSPACES_ROOT", str(tmp_path / "workspaces"))
+    git = Mock()
+    monkeypatch.setattr(repos, "_run_git", git)
+    monkeypatch.setattr(repos, "_write_marker", Mock())
+
+    url = "https://github.com/alice/api"
+    repos.provision_workspace(1, url, github_token="fixture")
+    clone = git.call_args_list[0].args[0]
+    assert clone[0] == "clone" and clone[-2:] == [url, str(root / repo)]
+    git.reset_mock()
+    repos.provision_workspace(2, url, github_token="fixture")
+    assert git.call_args_list[0].args[0][:3] == ["-C", str(root / repo), "fetch"]
+    assert list(legacy.iterdir()) == [legacy / "config"]
+    assert (legacy / "config").read_text() == "legacy fixture"
 
 
 class TestParseRepoUrl:
@@ -410,13 +438,27 @@ class TestAskpassEnv:
     exit.
     """
 
-    def test_no_token_yields_none(self):
+    @pytest.mark.parametrize("credential", [None, ""])
+    def test_no_token_never_inherits_credentials(self, monkeypatch, credential):
         from delulu_sandbox_modal.repo_provisioner import _askpass_env
 
-        with _askpass_env(None) as env:
-            assert env is None
-        with _askpass_env("") as env:
-            assert env is None
+        for key in (
+            "GITHUB_TOKEN",
+            "GH_TOKEN",
+            "GIT_ASKPASS",
+            "DELULU_GIT_ASKPASS_TOKEN",
+            "GIT_CONFIG_PARAMETERS",
+            "MODAL_TOKEN_SECRET",
+            "HOME",
+        ):
+            monkeypatch.setenv(key, "secret-fixture")
+        with _askpass_env(credential) as env:
+            assert "secret-fixture" not in env.values()
+            assert "GIT_ASKPASS" not in env
+            assert env["GIT_TERMINAL_PROMPT"] == "0"
+            assert env["GIT_CONFIG_GLOBAL"] == os.devnull
+            assert env["GIT_CONFIG_KEY_0"] == "credential.helper"
+            assert env["GIT_CONFIG_VALUE_0"] == ""
 
     def test_with_token_writes_executable_script(self):
         from delulu_sandbox_modal.repo_provisioner import _askpass_env

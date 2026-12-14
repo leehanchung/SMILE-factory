@@ -16,7 +16,7 @@ This validates:
   - The dispatcher correctly looks up deployed Modal functions
   - Async generator streaming works end-to-end (``remote_gen.aio``)
   - Event dicts cross the Modal RPC boundary intact
-  - The dispatcher handles both ``done`` and ``error`` terminal events
+  - Successful calls stream text and end with exactly one done event
 """
 
 from __future__ import annotations
@@ -51,6 +51,50 @@ def _unique_thread_id() -> int:
     return int(time.time_ns())
 
 
+def _fail_claude(event: dict) -> None:
+    """Report only fixed sandbox categories, even if older deployments echo raw errors."""
+    message = event.get("message")
+    for label in (
+        "authentication_failed",
+        "rate_limit",
+        "billing_error",
+        "permission_error",
+        "overloaded_error",
+        "error_max_turns",
+        "error_max_budget_usd",
+        "error_max_structured_output_retries",
+        "error_during_execution",
+        "api_error",
+        "process_error",
+    ):
+        if isinstance(message, str) and message.startswith(f"[{label}]"):
+            pytest.fail(f"Claude failed ({label})", pytrace=False)
+    pytest.fail("Claude returned an error", pytrace=False)
+
+
+def _successful_reply(events: list[dict]) -> str:
+    """Validate the RPC stream without putting provider output in CI failures."""
+    if not events or any(
+        not isinstance(e, dict) or not isinstance(e.get("type"), str) for e in events
+    ):
+        pytest.fail("Missing or malformed dispatcher stream", pytrace=False)
+    kinds = [event.get("type") for event in events]
+    for event in events:
+        if event["type"] == "error" or event.get("is_error"):
+            _fail_claude(event)
+    if kinds[-1] != "done" or kinds.count("done") != 1:
+        pytest.fail("Expected a single final done event", pytrace=False)
+    if not any(
+        e.get("type") == "text" and isinstance(e.get("text"), str) and e["text"].strip()
+        for e in events[:-1]
+    ):
+        pytest.fail("Dispatcher did not stream Claude text before completion", pytrace=False)
+    answer = events[-1].get("final_text")
+    if not isinstance(answer, str) or not answer.strip():
+        pytest.fail("Dispatcher returned no final text", pytrace=False)
+    return answer.strip()
+
+
 class TestDispatcherRunTask:
     """Call ``SandboxDispatcher.run_task()`` against the live sandbox."""
 
@@ -77,9 +121,8 @@ class TestDispatcherRunTask:
 
         events = asyncio.run(_run())
 
-        assert len(events) > 0, "Dispatcher yielded no events"
-        types = [e["type"] for e in events]
-        assert "done" in types or "error" in types, f"No terminal event. Types: {types}"
+        if _successful_reply(events) != "PONG":
+            pytest.fail("Dispatcher smoke reply did not match PONG", pytrace=False)
 
     def test_run_task_with_repo(self, dispatcher) -> None:
         """The dispatcher should pass repo_url/ref through to the sandbox."""
@@ -90,7 +133,7 @@ class TestDispatcherRunTask:
             async for event in dispatcher.run_task(
                 session_id="dispatcher-repo",
                 thread_id=thread_id,
-                prompt="List files in the current directory. Just filenames.",
+                prompt="List all top-level files and directories. One name per line, nothing else.",
                 repo_url="https://github.com/leehanchung/SMILE-factory.git",
                 ref="main",
             ):
@@ -99,16 +142,9 @@ class TestDispatcherRunTask:
 
         events = asyncio.run(_run())
 
-        done = next((e for e in events if e["type"] == "done"), None)
-        if done is None:
-            error = next((e for e in events if e["type"] == "error"), None)
-            pytest.fail(f"Expected done, got error: {error}")
-
-        # Should see repo files in the output
-        output = done["final_text"].lower()
-        assert any(name in output for name in ["readme", "pyproject", "claude.md", "makefile"]), (
-            f"Expected repo files, got: {done['final_text'][:300]}"
-        )
+        names = {line.strip().rstrip("/") for line in _successful_reply(events).splitlines()}
+        if not {"README.md", "apps", "Makefile"}.issubset(names):
+            pytest.fail("Dispatcher reply lacked expected repository entries", pytrace=False)
 
 
 class TestDispatcherCommit:
@@ -120,8 +156,8 @@ class TestDispatcherCommit:
 
         return SandboxDispatcher(settings=_FakeSettings())
 
-    def test_commit_nonexistent_workspace(self, dispatcher) -> None:
-        """Committing a workspace that doesn't exist should return a status dict."""
+    def test_cloud_commit_is_disabled(self, dispatcher) -> None:
+        """The deployed sandbox must unconditionally refuse push-back."""
         thread_id = _unique_thread_id()
 
         async def _run():
@@ -132,6 +168,5 @@ class TestDispatcherCommit:
 
         result = asyncio.run(_run())
 
-        assert isinstance(result, dict)
-        assert "status" in result
-        assert result["status"] in ("no_workspace", "no_pat")
+        if result != {"status": "disabled", "error": "Cloud push-back is disabled."}:
+            pytest.fail("Expected push-back to be disabled", pytrace=False)

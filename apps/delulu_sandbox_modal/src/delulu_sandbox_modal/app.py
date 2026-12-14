@@ -13,7 +13,9 @@ registers the decorator on a different `app` object.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import modal
@@ -57,7 +59,7 @@ sandbox_image = (
         # Install Node.js (required by Claude Code). Node 24 is the
         # current LTS line; Node 20 reached end-of-life in April 2026.
         # Uses NodeSource's apt repo with its signing key pinned via
-        # `signed-by=` (same pattern as `gh` below) instead of piping
+        # `signed-by=` (verified by apt) instead of piping
         # their setup script into bash, so apt verifies every package.
         "mkdir -p -m 755 /etc/apt/keyrings",
         (
@@ -79,24 +81,6 @@ sandbox_image = (
         "apt-get update && apt-get install -y nodejs",
         # Install Claude Code globally, pinned (see CLAUDE_CODE_VERSION).
         f"npm install -g @anthropic-ai/claude-code@{CLAUDE_CODE_VERSION}",
-        # Install the GitHub CLI (`gh`) so Claude can push branches,
-        # open pull requests, list issues, etc. directly via its Bash
-        # tool when the user asks for things like "commit and open a
-        # PR." Uses GitHub's official apt repo — shorter install path
-        # than downloading the .deb manually and also gets security
-        # updates via `apt upgrade` on future image rebuilds.
-        (
-            "curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg "
-            "| tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null "
-            "&& chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg"
-        ),
-        (
-            'echo "deb [arch=$(dpkg --print-architecture) '
-            "signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] "
-            'https://cli.github.com/packages stable main" '
-            "| tee /etc/apt/sources.list.d/github-cli.list > /dev/null"
-        ),
-        "apt-get update && apt-get install -y gh",
     )
     # Bundle the whole `delulu_sandbox_modal` package into the image so
     # that runtime `from delulu_sandbox_modal import repo_provisioner`
@@ -109,36 +93,12 @@ sandbox_image = (
 )
 
 # ── Secrets ──────────────────────────────────────────────────
-# Claude Code OAuth credentials (Pro/Max subscription). Seeded into the volume on
-# first run, then refreshed-in-place on the volume so rotated refresh tokens
-# survive across sandbox invocations.
-#
-# Create with:
-#   modal secret create claude-oauth \
-#     CLAUDE_CREDENTIALS_JSON="$(cat ~/.claude/.credentials.json)"
-claude_oauth_secret = modal.Secret.from_name("claude-oauth")
+# Reuse the existing deployment secret. Its obsolete credentials JSON is
+# intentionally ignored. Only the credential selected by _credential reaches Claude.
+_AUTH_SECRET_NAME = "claude-oauth"
+claude_auth_secret = modal.Secret.from_name(_AUTH_SECRET_NAME)
 
-# GitHub PAT for /commit push-back. The secret MUST exist for the
-# Modal app to deploy — Modal's `Secret.from_name` doesn't have an
-# optionality flag. To set up:
-#
-#     modal secret create github-pat GITHUB_TOKEN=ghp_xxxxxx
-#
-# The token can be a placeholder if /commit isn't going to be used
-# yet (e.g. `GITHUB_TOKEN=placeholder`); the runtime check in
-# `commit_workspace` will refuse-and-instruct when the value is
-# empty or doesn't look like a real PAT, leaving the workspace
-# untouched. Replace with a real fine-grained PAT scoped to the
-# repos in the allowlist when ready to enable push.
-#
-# Optional override env vars on the same secret control the git
-# author identity used for bot commits (defaults: "Claude Code"
-# / "claude@bot.local"):
-#
-#     modal secret create github-pat \
-#         GITHUB_TOKEN=ghp_xxxxxx \
-#         GIT_AUTHOR_NAME="Han Lee" \
-#         GIT_AUTHOR_EMAIL="han@example.com"
+# Git operations run separately. The inference function never mounts this secret.
 github_pat_secret = modal.Secret.from_name("github-pat")
 
 
@@ -150,14 +110,84 @@ github_pat_secret = modal.Secret.from_name("github-pat")
 # avoids the double-import footgun that broke the previous layout.
 
 
+# CLI errors may echo prompts and credentials. Only fixed diagnostics leave the sandbox.
+_FAILURES = {
+    "authentication_failed": f"Authentication failed. Check the {_AUTH_SECRET_NAME} secret.",
+    "rate_limit": "Claude is rate limited. Try again later.",
+    "billing_error": "Check Claude billing or account limits.",
+    "permission_error": "Claude denied access to the request.",
+    "overloaded_error": "Claude is temporarily unavailable. Try again later.",
+    "error_max_turns": "Claude reached the turn limit.",
+    "error_max_budget_usd": "Claude reached the budget limit.",
+    "error_max_structured_output_retries": "Claude could not produce the required response format.",
+    "error_during_execution": "Claude reported an execution error.",
+    "api_error": "Claude reported an API error.",
+    "process_error": "Claude stopped without a recognized error.",
+}
+
+
+def _failure_hint(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = value[:4096].lower()
+    if any(
+        word in text
+        for word in (
+            "authentication_failed",
+            "authentication_error",
+            "failed to authenticate",
+            "oauth session expired",
+            "invalid api key",
+            "not logged in",
+        )
+    ):
+        return "authentication_failed"
+    if "rate_limit" in text or "rate limit" in text:
+        return "rate_limit"
+    return text if text in _FAILURES else None
+
+
+def _stream_failure(record: dict[str, Any]) -> str | None:
+    """Recognize API errors before assistant content can be sent to Discord."""
+    kind = record.get("type")
+    subtype = record.get("subtype")
+    if kind not in ("assistant", "result", "error"):
+        return None
+    error = record.get("error")
+    if not (
+        kind == "error"
+        or record.get("isApiErrorMessage")
+        or record.get("is_error")
+        or error
+        or (kind == "result" and isinstance(subtype, str) and subtype.startswith("error"))
+    ):
+        return None
+    details = [error, record.get("result")]
+    if isinstance(error, dict):
+        details.extend([error.get("type"), error.get("message")])
+    if isinstance(record.get("errors"), list):
+        details.extend(record["errors"][:8])
+    message = record.get("message")
+    if isinstance(message, dict) and isinstance(message.get("content"), list):
+        details.extend(
+            block.get("text") for block in message["content"][:8] if isinstance(block, dict)
+        )
+    for detail in details:
+        if hint := _failure_hint(detail):
+            return hint
+    return _failure_hint(subtype) or ("error_during_execution" if kind == "result" else "api_error")
+
+
 def _summarize_tool_input(tool: str, input_data: dict[str, Any]) -> str:
     """Return a short one-liner describing a tool invocation for display."""
+    if not isinstance(input_data, dict):
+        return ""
     if tool in ("Read", "Edit", "Write"):
         path = input_data.get("file_path") or ""
         return f"`{path}`" if path else ""
     if tool == "Bash":
         cmd = input_data.get("command") or ""
-        return f"`{cmd[:80]}`" if cmd else ""
+        return f"`{cmd[:80]}`" if isinstance(cmd, str) and cmd else ""
     if tool in ("Grep", "Glob"):
         pattern = input_data.get("pattern") or ""
         return f"`{pattern}`" if pattern else ""
@@ -197,39 +227,44 @@ def _flatten_stream_event(
     subsequent ``tool_result`` blocks can be labelled with their tool name.
     """
     out: list[dict[str, Any]] = []
+    if not isinstance(parsed, dict) or _stream_failure(parsed):
+        return out
     kind = parsed.get("type")
+    message = parsed.get("message")
+    if not isinstance(message, dict) or not isinstance(message.get("content"), list):
+        return out
 
     if kind == "assistant":
-        message = parsed.get("message") or {}
-        for block in message.get("content") or []:
+        for block in message["content"]:
             if not isinstance(block, dict):
                 continue
             btype = block.get("type")
             if btype == "text":
                 text = block.get("text") or ""
-                if text:
+                if isinstance(text, str) and text:
                     out.append({"type": "text", "text": text})
             elif btype == "tool_use":
                 tool_id = block.get("id") or ""
                 tool = block.get("name") or "?"
-                if tool_id:
+                if not isinstance(tool, str):
+                    continue
+                if isinstance(tool_id, str) and tool_id:
                     tool_names_by_id[tool_id] = tool
                 summary = _summarize_tool_input(tool, block.get("input") or {})
                 out.append({"type": "tool_use", "tool": tool, "summary": summary})
             elif btype == "thinking":
                 thought = block.get("thinking") or ""
-                if thought:
+                if isinstance(thought, str) and thought:
                     out.append({"type": "thinking", "text": thought})
     elif kind == "user":
-        message = parsed.get("message") or {}
-        for block in message.get("content") or []:
+        for block in message["content"]:
             if not isinstance(block, dict):
                 continue
             if block.get("type") == "tool_result":
                 tool_id = block.get("tool_use_id") or ""
-                tool = tool_names_by_id.get(tool_id, "")
+                tool = tool_names_by_id.get(tool_id, "") if isinstance(tool_id, str) else ""
                 is_error = bool(block.get("is_error"))
-                summary = _summarize_tool_result(block.get("content"))
+                summary = "" if is_error else _summarize_tool_result(block.get("content"))
                 out.append(
                     {
                         "type": "tool_result",
@@ -239,6 +274,12 @@ def _flatten_stream_event(
                     }
                 )
     return out
+
+
+def _require_current_dispatcher(version: int) -> None:
+    """Reject old clients before work begins. Modal credentials control RPC access."""
+    if type(version) is not int or version != 2:
+        raise ValueError("Upgrade the Discord dispatcher before sending tasks.")
 
 
 # ── Provisioning Modal Function ──────────────────────────────
@@ -258,17 +299,26 @@ provisioner_image = (
     modal.Image.debian_slim(python_version="3.14")
     .apt_install("git", "ca-certificates")
     .pip_install("structlog>=25.5")
-    # Same rationale as sandbox_image above — provision_workspace
-    # and commit_workspace both import `repo_provisioner` at
+    # Both provisioning and validation import `repo_provisioner` at
     # runtime, so the package has to be in the container.
     .add_local_python_source("delulu_sandbox_modal")
 )
 
 
+def _check_repository(repo_url: str) -> None:
+    # The bot binds owner/repo pairs. Never accept URL credentials, redirects
+    # to other hosts, or alternate Git transports from an RPC client.
+    import re
+
+    if not re.fullmatch(r"https://github\.com/[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", repo_url):
+        raise ValueError("Expected an HTTPS GitHub repository URL.")
+    if repo_url.rsplit("/", 1)[-1].removesuffix(".git") in ("", ".", ".."):
+        raise ValueError("Invalid GitHub repository name.")
+
+
 @app.function(
     image=provisioner_image,
     volumes={"/vol": volume},
-    secrets=[github_pat_secret],
     max_containers=1,
     timeout=300,
 )
@@ -276,34 +326,60 @@ def provision_workspace(
     thread_id: int,
     repo_url: str | None,
     ref: str = "HEAD",
+    is_private: bool = False,
+    *,
+    dispatcher_version: int,
 ) -> str:
-    """Ensure a workspace exists at ``/vol/workspaces/<thread_id>`` and return its path.
+    """Serialize all provisioning. This public path has no GitHub secret.
 
-    Called via ``.remote()`` from ``run_claude_code``. Modal's
-    `max_containers=1` serializes all concurrent invocations of this
-    function at the orchestration layer, so the underlying git work
-    runs without any locking primitive of its own.
-
-    Commits the volume before returning so the caller's subsequent
-    ``volume.reload()`` picks up the newly-created worktree.
-
-    Mounts the ``github-pat`` secret so private-repo clones/fetches
-    can authenticate via ``GIT_ASKPASS``. The token is passed
-    through to the underlying ``repo_provisioner.provision_workspace``
-    only when non-empty + non-placeholder; public-repo clones run
-    unauthenticated as before. Refuse-and-instruct on missing PAT
-    for a known-private repo lives in ``run_claude_code`` so the
-    error path doesn't burn the ``max_containers=1`` slot.
+    Wait for private provisioning here so the next request cannot race the
+    private worker's volume commit. An empty result signals a missing PAT.
     """
-    import os
+    _require_current_dispatcher(dispatcher_version)
+    if type(is_private) is not bool or (is_private and not repo_url):
+        raise ValueError("Invalid repository visibility.")
+    if is_private and repo_url:
+        return provision_private_workspace.remote(
+            thread_id=thread_id, repo_url=repo_url, ref=ref, dispatcher_version=dispatcher_version
+        )
+    return _provision(thread_id, repo_url, ref, github_token=None)
 
-    # Lazy import — see /commit's notes for the rationale.
+
+@app.function(
+    image=provisioner_image,
+    volumes={"/vol": volume},
+    secrets=[github_pat_secret],
+    max_containers=1,
+    timeout=270,
+)
+def provision_private_workspace(
+    thread_id: int, repo_url: str, ref: str, *, dispatcher_version: int
+) -> str:
+    """Called only by the serialized provisioner for a private binding."""
+    _require_current_dispatcher(dispatcher_version)
+    github_token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if not github_token or github_token == "placeholder":
+        return ""
+    return _provision(thread_id, repo_url, ref, github_token=github_token)
+
+
+def _provision(thread_id: int, repo_url: str | None, ref: str, *, github_token: str | None) -> str:
     from delulu_sandbox_modal import repo_provisioner
 
-    github_token = (os.environ.get("GITHUB_TOKEN") or "").strip()
-    if github_token == "placeholder":
-        github_token = ""
+    if type(thread_id) is not int or not 0 < thread_id < 10**20:
+        raise ValueError("Invalid Discord thread ID.")
+    if repo_url is not None:
+        _check_repository(repo_url)
+    if not ref or ref.startswith("-"):
+        raise ValueError("Invalid Git reference.")
 
+    volume.reload()
+    if _scope_conflict(thread_id, bound=repo_url is not None):
+        raise ValueError(_THREAD_CONFLICT)
+    if repo_url is None:
+        workspace = _volume_directory("unbound", str(thread_id))
+        volume.commit()
+        return str(workspace)
     workspace_path, timings = repo_provisioner.provision_workspace(
         thread_id=thread_id,
         repo_url=repo_url,
@@ -344,7 +420,7 @@ def provision_workspace(
     secrets=[github_pat_secret],
     timeout=30,
 )
-def validate_repo_access(repo_url: str) -> dict[str, Any]:
+def validate_repo_access(repo_url: str, *, dispatcher_version: int) -> dict[str, Any]:
     """Classify ``repo_url`` as public / private / not_found.
 
     Wraps ``repo_provisioner.validate_repo_access`` (which does the
@@ -358,8 +434,8 @@ def validate_repo_access(repo_url: str) -> dict[str, Any]:
     Returns a JSON-serializable dict so Modal's RPC layer doesn't
     try to (de)serialize the dataclass across the boundary.
     """
-    import os
-
+    _require_current_dispatcher(dispatcher_version)
+    _check_repository(repo_url)
     from delulu_sandbox_modal import repo_provisioner
 
     github_token = (os.environ.get("GITHUB_TOKEN") or "").strip()
@@ -381,127 +457,135 @@ def validate_repo_access(repo_url: str) -> dict[str, Any]:
     return {"status": result.status, "error": result.error}
 
 
-# ── Commit-back Modal Function ───────────────────────────────
-# Dedicated function for /commit. Stages, commits, and pushes the
-# pending changes in a thread's workspace to a `claude/<thread_id>`
-# branch on the upstream repo.
-#
-# Same `provisioner_image` as `provision_workspace` — we only need
-# git, not Claude Code or nodejs. NOT decorated with
-# `max_containers=1`: each /commit invocation operates on a
-# distinct per-thread workspace, so there's no cross-call contention
-# and the Modal hop overhead is wasted. (Same-thread races are
-# avoided at the bot level — Discord serializes a single user's
-# slash command invocations per channel.)
-@app.function(
-    image=provisioner_image,
-    volumes={"/vol": volume},
-    secrets=[github_pat_secret],
-    timeout=120,
-)
-def commit_workspace(thread_id: int, message: str) -> dict[str, Any]:
-    """Stage, commit, and push pending changes in the thread's workspace.
+# Keep a versioned refusal for current clients. This function has no volume
+# or secrets and must never touch the workspace, even for a valid owner.
+@app.function(image=provisioner_image, timeout=30)
+def commit_workspace(thread_id: int, message: str, *, dispatcher_version: int) -> dict[str, str]:
+    _require_current_dispatcher(dispatcher_version)
+    return {"status": "disabled", "error": "Cloud push-back is disabled."}
 
-    Pre-flight check: refuses with ``status="no_pat"`` if the
-    ``GITHUB_TOKEN`` env var (from the github-pat secret) is empty
-    or missing. **No local commit is made in that case** — refuse-
-    and-instruct semantics, decided in
-    ``apps/delulu_discord/prd/repo-provisioning.md``'s "Commit-back flow"
-    section.
 
-    Returns a dict (not a dataclass — Modal needs JSON-serializable
-    return values) with one of these shapes:
+_VOLUME_ROOT = Path("/vol")
+_THREAD_CONFLICT = "This thread cannot be reopened safely. Start a new Discord thread."
 
-        {"status": "ok", "branch": ..., "commit_sha": ...,
-         "pr_compare_url": ...}
-        {"status": "no_pat"}
-        {"status": "no_workspace", "error": "..."}
-        {"status": "no_changes"}
-        {"status": "push_failed", "branch": ..., "commit_sha": ...,
-         "error": "..."}
+
+def _present(path: Path) -> bool:
+    # A dangling link still counts. Permission and I/O failures must stop the turn.
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _legacy_projects(thread_id: int) -> list[Path]:
+    """Match historical Modal mount names only for this exact Discord thread."""
+    import re
+
+    projects = _volume_directory("claude-home", ".claude", "projects")
+    pattern = re.compile(
+        r"---[A-Za-z0-9]{5}-[A-Za-z0-9]{7}-[A-Za-z0-9]{2}-[A-Za-z0-9]{22}"
+        rf"-workspaces-{thread_id}"
+    )
+    return [p for p in projects.iterdir() if pattern.fullmatch(p.name)]
+
+
+def _history_target(thread_id: int, *, bound: bool) -> Path | None:
+    """Choose exactly one history without relocating, copying or merging sessions."""
+    import stat
+
+    namespace = "workspaces" if bound else "unbound"
+    projects = _volume_directory("claude-home", ".claude", "projects")
+    target = projects / f"-vol-{namespace}-{thread_id}"
+    if bound:
+        legacy = _legacy_projects(thread_id)
+        if len(legacy) > 1 or (legacy and _present(target)):
+            return None
+        if legacy:
+            target = legacy[0]
+    if _present(target):
+        if target.is_symlink() or not target.is_dir():
+            return None
+        for entry in target.iterdir():
+            if entry.is_symlink():
+                return None
+            if entry.suffix == ".jsonl":
+                info = entry.lstat()
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    return None
+    return target
+
+
+def _scope_conflict(thread_id: int, *, bound: bool) -> bool:
+    """Never infer repository authorization from a thread ID or missing marker.
+
+    Legacy storage mixed chats and worktrees. After the bot forgets a thread,
+    even a markerless legacy directory or an orphan transcript is ambiguous.
     """
-    import os
+    other = "unbound" if bound else "workspaces"
+    projects = _VOLUME_ROOT / "claude-home" / ".claude" / "projects"
+    if _present(_VOLUME_ROOT / other / str(thread_id)) or _present(
+        projects / f"-vol-{other}-{thread_id}"
+    ):
+        return True
+    if bound:
+        return False
+    if _legacy_projects(thread_id):
+        return True
+    chat = _VOLUME_ROOT / "unbound" / str(thread_id)
+    return any(_present(chat / marker) for marker in (".git", ".provision.json", ".commit-branch"))
 
-    # Lazy import — same rationale as in `provision_workspace`.
-    from delulu_sandbox_modal import repo_provisioner
 
-    # Pre-flight: refuse-and-instruct on missing PAT. Empty-string
-    # is the documented "secret exists but value is a placeholder"
-    # state — we treat it as missing.
-    github_token = (os.environ.get("GITHUB_TOKEN") or "").strip()
-    if not github_token or github_token == "placeholder":
-        logger.info(
-            "commit.refused_no_pat",
-            thread_id=thread_id,
-        )
-        return {"status": "no_pat"}
+def _credential() -> tuple[str, str] | None:
+    """Never infer a switch in billing method from available credentials."""
+    mode = os.environ.get("DELULU_AUTH_MODE", "owner")
+    token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip()
+    key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if mode == "owner" and token and not key:
+        return "CLAUDE_CODE_OAUTH_TOKEN", token
+    if mode == "api" and key and not token:
+        return "ANTHROPIC_API_KEY", key
+    return None
 
-    # Optional author identity overrides — see the secret comment
-    # at the top of this file.
-    author_name = os.environ.get("GIT_AUTHOR_NAME") or repo_provisioner.DEFAULT_GIT_AUTHOR_NAME
-    author_email = os.environ.get("GIT_AUTHOR_EMAIL") or repo_provisioner.DEFAULT_GIT_AUTHOR_EMAIL
 
-    # The workspace must be loaded from the most recently committed
-    # state of the volume — `provision_workspace` (or any concurrent
-    # /commit on this same thread, though that's prevented by
-    # bot-side serialization) might have changed it since this
-    # container started.
-    volume.reload()
+def _volume_directory(*parts: str) -> Path:
+    """Only descend through actual directories on the trusted volume."""
+    path = _VOLUME_ROOT
+    for part in parts:
+        path /= part
+        if path.is_symlink():
+            raise ValueError("Unexpected link in sandbox storage.")
+        path.mkdir(mode=0o700, exist_ok=True)
+    return path
 
-    result = repo_provisioner.commit_workspace_changes(
-        thread_id=thread_id,
-        message=message,
-        github_token=github_token,
-        author_name=author_name,
-        author_email=author_email,
-    )
 
-    logger.info(
-        "commit.result",
-        thread_id=thread_id,
-        status=result.status,
-        branch=result.branch,
-        commit_sha=result.commit_sha,
-        error=result.error,
-    )
-
-    # Commit the volume so the new commit on the local branch is
-    # persisted across container restarts (in case the user runs
-    # /commit again later from a fresh container).
-    volume.commit()
-
-    # Convert to a plain dict for Modal serialization. dataclass
-    # instances aren't auto-serializable across the Modal RPC
-    # boundary in all versions — using a dict is the safe lowest-
-    # common-denominator.
+def _cli_environment(
+    home: Path, workspace: Path, history: Path, credential: tuple[str, str]
+) -> dict[str, str]:
+    # Always use a short stable CLI alias, even for long resolved mount names.
+    project = f"-vol-{workspace.parent.name}-{workspace.name}"
+    config = home / ".claude"
+    projects = config / "projects"
+    projects.mkdir(parents=True, mode=0o700)
+    (projects / project).symlink_to(history, target_is_directory=True)
+    name, value = credential
     return {
-        "status": result.status,
-        "branch": result.branch,
-        "commit_sha": result.commit_sha,
-        "pr_compare_url": result.pr_compare_url,
-        "error": result.error,
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "HOME": str(home),
+        "CLAUDE_CONFIG_DIR": str(config),
+        "CLAUDE_CODE_PROJECT_DIR_NAME": project,
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        name: value,
     }
 
 
-# ── Modal Function (runs inside the sandbox) ─────────────────
-# `github_pat_secret` is attached here (in addition to
-# `commit_workspace`) so Claude can natively use `git push` and
-# `gh pr create` via its Bash tool when the user asks for things
-# like "commit and open a PR." Previously the PAT was only
-# available in the dedicated /commit flow; expanding access lets
-# the @claude natural-language path handle the full branch →
-# commit → push → PR loop without a slash command.
-#
-# Security note: the PAT becomes visible to any `run_claude_code`
-# invocation, not just `commit_workspace`. A rogue/prompt-injected
-# Claude has access to anything the PAT can do on the allowlisted
-# repos. For the v1 single-user scope this is acceptable; see
-# `apps/delulu_discord/prd/repo-provisioning.md`'s access-control section for why the
-# allowlist + narrow PAT scope is the primary defense.
 @app.function(
     image=sandbox_image,
     volumes={"/vol": volume},
-    secrets=[claude_oauth_secret, github_pat_secret],
+    secrets=[claude_auth_secret],
     memory=4096,
     timeout=300,
 )
@@ -509,6 +593,7 @@ def run_claude_code(
     session_id: str,
     prompt: str,
     *,
+    dispatcher_version: int,
     workspace_path: str | None = None,
     thread_id: int | None = None,
     repo_url: str | None = None,
@@ -523,95 +608,77 @@ def run_claude_code(
     This is a Modal **generator function**: callers invoke it via
     ``.remote_gen(...)`` and receive an iterator of event dicts as
     Claude Code progresses. A terminal ``DoneEvent`` carries the final
-    assistant text and run stats; on nonzero subprocess exit an
-    ``ErrorEvent`` is yielded instead and the function returns.
+    assistant text and run stats. A structured CLI error or nonzero
+    subprocess exit produces a terminal ``ErrorEvent``.
 
-    Workspace derivation — two paths, transitional during the
-    repo-provisioning rollout:
-
-    1.  **Legacy (Phase 1):** caller passes ``workspace_path``
-        directly (current bot behavior). Used as-is, no provisioning
-        call. Keeps the bot side working without changes while Phase
-        2 rewires `dispatcher.run_task` to pass `thread_id` instead.
-
-    2.  **New (Phase 2+):** caller passes ``thread_id`` (and
-        optionally ``repo_url`` / ``ref``). The sandbox derives the
-        workspace via ``provision_workspace.remote(...)``, which
-        handles the bare-cache clone, fetch, and worktree creation
-        under Modal's ``max_containers=1`` serialization. The
-        subsequent ``volume.reload()`` picks up the committed state
-        so this container sees the fresh worktree.
-
-    Once Phase 2 lands, the ``workspace_path`` kwarg can be removed
-    in a follow-up — keeping it now minimizes the blast radius of
-    the signature change.
+    Discord enforces owner authorization. The protocol version only prevents
+    pre-owner-gate dispatchers from using this deployment during an upgrade.
     """
-    import json
-    import os
     import re
-    import shutil
-    import subprocess
-    import threading
+    import tempfile
 
-    # ── Refuse-and-instruct: private repo with no PAT ──────
-    # Private repos require GITHUB_TOKEN for the clone/fetch path.
-    # Catch the missing-PAT case here, before the provision_workspace
-    # round-trip, so the user gets a clear instruction instead of an
-    # opaque clone failure. Public repos and unbound channels skip
-    # this check entirely.
-    if is_private and repo_url is not None:
-        github_token = (os.environ.get("GITHUB_TOKEN") or "").strip()
-        if not github_token or github_token == "placeholder":
-            logger.info(
-                "dispatch.refused_no_pat",
-                session_id=session_id,
-                thread_id=thread_id,
-                repo_url=repo_url,
-            )
-            yield {
-                "type": "error",
-                "message": (
-                    "Can't dispatch — `github-pat` Modal secret missing or empty, "
-                    "and this channel is bound to a private repo.\n\n"
-                    "Run on your laptop:\n"
-                    "```\nmodal secret create github-pat GITHUB_TOKEN=<your-pat> --force\n```\n"
-                    "Then re-mention `@claude` in this thread."
-                ),
-            }
+    if type(dispatcher_version) is not int or dispatcher_version != 2:
+        yield {"type": "error", "message": "Upgrade the Discord dispatcher before sending tasks."}
+        return
+    credential = _credential()
+    if not credential:
+        yield {
+            "type": "error",
+            "message": "[authentication_failed] " + _FAILURES["authentication_failed"],
+        }
+        return
+
+    # Legacy paths still identify the same thread. Never let RPC arguments
+    # select the old credential directory or some other arbitrary cwd.
+    if workspace_path is not None:
+        match = re.fullmatch(r"/vol/workspaces/([1-9][0-9]{0,19})", workspace_path)
+        if not match or (thread_id is not None and str(thread_id) != match[1]):
+            raise ValueError("Invalid sandbox workspace.")
+        thread_id = int(match[1])
+    if type(thread_id) is not int or not 0 < thread_id < 10**20:
+        raise ValueError("Invalid Discord thread ID.")
+    if message_id is not None and (type(message_id) is not int or message_id <= 0):
+        raise ValueError("Invalid Discord message ID.")
+
+    if (repo_url is not None and not repo_url) or (is_private and repo_url is None):
+        yield {"type": "error", "message": _THREAD_CONFLICT}
+        return
+    bound = repo_url is not None
+    volume.reload()
+    if _scope_conflict(thread_id, bound=bound) or (
+        bound and _history_target(thread_id, bound=True) is None
+    ):
+        yield {"type": "error", "message": _THREAD_CONFLICT}
+        return
+
+    if bound:
+        provisioned = provision_workspace.remote(
+            dispatcher_version=dispatcher_version,
+            thread_id=thread_id,
+            repo_url=repo_url,
+            ref=ref,
+            is_private=is_private,
+        )
+        if not provisioned:
+            yield {"type": "error", "message": "Private repository requires the github-pat secret."}
+            return
+        if provisioned != f"/vol/workspaces/{thread_id}":
+            raise ValueError("Unexpected provisioned workspace.")
+
+        # Recheck after the provisioner's commit, before uploading any files.
+        volume.reload()
+        if _scope_conflict(thread_id, bound=True):
+            yield {"type": "error", "message": _THREAD_CONFLICT}
             return
 
-    # ── Workspace derivation ────────────────────────────────
-    if workspace_path is None:
-        if thread_id is None:
-            raise ValueError(
-                "run_claude_code requires either `workspace_path` (legacy) or "
-                "`thread_id` (for provision_workspace.remote). Got neither."
-            )
-        if repo_url is None:
-            # **Fast path: no-repo / general-Q&A mode.** When there's
-            # no repo to provision, there's nothing for the
-            # max_containers=1 serialization to coordinate — every
-            # call would just `os.makedirs` an empty directory in
-            # its own private container. Skip the Modal function hop
-            # entirely and create the workspace inline. Saves the
-            # ~1–2s per-dispatch orchestration overhead for the
-            # common no-binding case (which is every channel until
-            # Phase 3 ships /setrepo).
-            workspace_path = f"/vol/workspaces/{thread_id}"
-        else:
-            workspace_path = provision_workspace.remote(
-                thread_id=thread_id,
-                repo_url=repo_url,
-                ref=ref,
-            )
-            # The provisioning function committed the volume. Reload
-            # so this container sees the newly-created worktree on
-            # its mounted view of /vol — without this, the cwd we're
-            # about to use doesn't exist from this container's
-            # perspective.
-            volume.reload()
-
-    os.makedirs(workspace_path, exist_ok=True)
+    history = _history_target(thread_id, bound=bound)
+    if history is None:
+        yield {"type": "error", "message": _THREAD_CONFLICT}
+        return
+    history.mkdir(mode=0o700, exist_ok=True)
+    namespace = "workspaces" if bound else "unbound"
+    workspace = _volume_directory(namespace, str(thread_id))
+    workspace_path = str(workspace)
 
     # ── Materialize Discord attachments onto the workspace ───
     # Claude Code only sees what's in the prompt and on disk, so any files
@@ -622,13 +689,14 @@ def run_claude_code(
     attachment_lines: list[str] = []
     if attachments:
         bucket = str(message_id) if message_id is not None else "latest"
-        att_dir = os.path.join(workspace_path, "_attachments", bucket)
-        os.makedirs(att_dir, exist_ok=True)
+        att_dir = _volume_directory(namespace, str(thread_id), "_attachments", bucket)
         for raw_name, data in attachments:
             safe = re.sub(r"[^A-Za-z0-9._-]", "_", raw_name).strip(".") or "file"
             path = os.path.join(att_dir, safe)
-            with open(path, "wb") as f:
-                f.write(data)
+            # Replace existing links rather than writing through them.
+            with tempfile.NamedTemporaryFile(dir=att_dir, delete=False) as upload:
+                upload.write(data)
+            os.replace(upload.name, path)
             rel = os.path.relpath(path, workspace_path)
             attachment_lines.append(f"- {rel} ({len(data)} bytes)")
 
@@ -639,150 +707,71 @@ def run_claude_code(
             "Read them from the workspace before responding:]\n" + "\n".join(attachment_lines)
         )
 
-    # ── Persistent Claude Code home on the Modal Volume ──────
-    # Point HOME at /vol/claude-home so Claude Code reads and writes its
-    # entire state directory (credentials, settings, session history under
-    # ~/.claude/projects/<hash-of-cwd>/) directly on the persistent volume.
-    # Combined with a deterministic per-thread workspace_path, this is what
-    # makes `claude --continue` work across ephemeral sandbox invocations.
-    claude_home = "/vol/claude-home"
-    claude_config = f"{claude_home}/.claude"
-    creds_file = f"{claude_config}/.credentials.json"
-    os.makedirs(claude_config, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="delulu-") as home:
+        env = _cli_environment(Path(home), workspace, history, credential)
+        yield from _run_cli(session_id, prompt, workspace_path, resume, env)
 
-    # One-time migration from the previous /vol/claude-auth/ layout.
-    legacy_creds = "/vol/claude-auth/.credentials.json"
-    if not os.path.exists(creds_file) and os.path.exists(legacy_creds):
-        shutil.copyfile(legacy_creds, creds_file)
-        os.chmod(creds_file, 0o600)
 
-    # Seed credentials from the Modal secret on first run.
-    if not os.path.exists(creds_file):
-        seed = os.environ.get("CLAUDE_CREDENTIALS_JSON")
-        if not seed:
-            raise RuntimeError(
-                "No persisted Claude credentials and CLAUDE_CREDENTIALS_JSON "
-                "secret is empty — re-create the claude-oauth Modal secret."
-            )
-        with open(creds_file, "w") as f:
-            f.write(seed)
-        os.chmod(creds_file, 0o600)
+def _run_cli(
+    session_id: str, prompt: str, workspace_path: str, resume: bool, env: dict[str, str]
+) -> Iterator[Event]:
+    import json
+    import subprocess
+    import tempfile
+    import threading
 
+    # Restricted mode confines file tools and ignores repository settings.
+    # Give the model only file tools, with no shell or external MCP servers.
     cmd = [
         "claude",
         "--print",
-        "-p",
-        prompt,
         "--output-format",
         "stream-json",
-        # --output-format stream-json requires --verbose in Claude Code;
-        # without it, CC errors out before producing any events.
         "--verbose",
-        # Per-tool allowlist so file edits, writes, and shell commands
-        # execute without prompting in -p mode. The earlier attempt at
-        # `--dangerously-skip-permissions` (PR #53) was correct in
-        # spirit but hit Claude Code's hard refusal:
-        #
-        #     Claude Code exited with code 1:
-        #     --dangerously-skip-permissions cannot be used with
-        #     root/sudo privileges for security reasons
-        #
-        # Modal containers run as root by default, and Claude Code
-        # specifically blocks bypassPermissions mode under root
-        # regardless of the actual threat model — running the sandbox
-        # as non-root would be cleaner but requires a substantial image
-        # rewrite (user creation, /vol ownership, node_modules perms,
-        # HOME directory migration).
-        #
-        # `--allowedTools` takes an explicit per-tool allowlist and
-        # doesn't have the root check — it's a targeted "these specific
-        # tools don't need a prompt" rather than a blanket "bypass all
-        # prompts." Per the Claude Code CLI docs, tools listed here
-        # execute without prompting; tools NOT listed still fall through
-        # to the default mode (which in -p mode means refused).
-        #
-        # The list below covers every tool Claude Code commonly uses
-        # for a code-editing task. Read/Glob/Grep are redundant (they're
-        # always allowed anyway) but listed for clarity — the file is
-        # supposed to be "here's the whole set of tools this bot is
-        # allowed to use," not "here's the minimum delta over the
-        # implicit defaults."
-        #
-        # If Claude Code adds a new tool in a future version that we
-        # forgot to list, it'll fall through to the refused path and
-        # we'll see a ✗ in the status message rather than silent
-        # surprise — fail-closed is the right default.
-        #
-        # Safe because the Modal sandbox is the trust boundary — see
-        # PR #53's commit message for the full argument. Each invocation
-        # is an ephemeral container with only /vol mounted, a 300s
-        # wall-clock timeout, and no access to production systems.
-        "--allowedTools",
-        "Bash",
-        "Edit",
-        "Glob",
-        "Grep",
-        "NotebookEdit",
-        "Read",
-        "Task",
-        "TodoWrite",
-        "WebFetch",
-        "WebSearch",
-        "Write",
+        "--restricted",
+        "--strict-mcp-config",
+        "--disable-slash-commands",
+        "--tools",
+        "Read,Glob,Grep,Edit,Write",
+        "--permission-mode",
+        "acceptEdits",
+        "--disallowedTools",
+        "mcp__*",
+        "Read(//proc/**)",
+        "Read(//vol/claude-home/**)",
+        "Edit(./.git)",
+        "Edit(./.git/**)",
+        "Edit(./.claude/**)",
+        "Edit(./.mcp.json)",
     ]
+    # Bare mode does not accept a setup-token. It is suitable for API keys.
+    if "ANTHROPIC_API_KEY" in env:
+        cmd.append("--bare")
     if resume:
-        # --continue resumes the most recent Claude Code session in the cwd.
-        # Since workspace_path is stable per thread (see session_manager) and
-        # ~/.claude/projects/<cwd-hash>/ lives on the volume, this finds the
-        # prior conversation. --resume wants an explicit Claude-internal UUID
-        # which we don't track, so --continue is the right primitive here.
         cmd.append("--continue")
-
-    # ANTHROPIC_API_KEY is stripped — Claude Code prefers it over OAuth if set,
-    # which would bypass the Pro/Max subscription auth.
-    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    env["HOME"] = claude_home
-    env["CLAUDE_PROJECT_DIR"] = workspace_path
-
-    # Surface the GitHub PAT to `gh` CLI and `git`. The `github-pat`
-    # Modal secret sets `GITHUB_TOKEN` in the container; `gh` also
-    # reads `GH_TOKEN` and prefers it. Setting both covers every
-    # codepath Claude's Bash tool might reach for (gh pr create,
-    # git push over HTTPS, etc.). If the secret value is a
-    # placeholder or empty, these env vars will be empty strings —
-    # gh/git will then refuse with their own clean error messages
-    # rather than accidentally authenticating as nobody.
-    github_token = env.get("GITHUB_TOKEN", "").strip()
-    if github_token and github_token != "placeholder":
-        env["GH_TOKEN"] = github_token
-        # Re-assign GITHUB_TOKEN in case the secret value had
-        # trailing whitespace — both gh and git are sensitive to that.
-        env["GITHUB_TOKEN"] = github_token
-    else:
-        # Scrub placeholder/empty values so `gh auth status` and
-        # `git push` fail cleanly with "not authenticated" instead
-        # of trying to use the literal string "placeholder" as a
-        # credential and getting a confusing 401.
-        env.pop("GH_TOKEN", None)
-        env.pop("GITHUB_TOKEN", None)
 
     logger.info(
         "sandbox.exec",
         session_id=session_id,
         resume=resume,
         workspace=workspace_path,
-        prompt_preview=prompt[:80],
     )
 
-    proc = subprocess.Popen(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        cwd=workspace_path,
-        env=env,
-        bufsize=1,
-    )
+    # Keep arbitrary Discord input out of argv and CLI option parsing.
+    with tempfile.TemporaryFile() as source:
+        source.write(prompt.encode())
+        source.seek(0)
+        proc = subprocess.Popen(
+            cmd,
+            stdin=source,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            cwd=workspace_path,
+            env=env,
+            bufsize=1,
+        )
 
     # Belt-and-suspenders wall clock kill. Modal's function-level timeout
     # (300s) is the real ceiling; this matches the old subprocess.run
@@ -792,7 +781,6 @@ def run_claude_code(
     killer.start()
 
     tool_names_by_id: dict[str, str] = {}
-    accumulated_text: list[str] = []
     final_text = ""
     num_turns = 0
     duration_ms = 0
@@ -801,12 +789,18 @@ def run_claude_code(
     # to a full pipe while we're still reading stdout.  Without this, verbose
     # Claude Code output (~64 KB+ on stderr) can deadlock the generator until
     # the 280 s kill timer fires.
-    stderr_lines: list[str] = []
+    secret = env.get("ANTHROPIC_API_KEY") or env["CLAUDE_CODE_OAUTH_TOKEN"]
+    failure = None
+    stderr_hint = None
+    had_stderr = False
+    malformed = 0
 
     def _drain_stderr() -> None:
+        nonlocal stderr_hint, had_stderr
         if proc.stderr is not None:
-            for _line in proc.stderr:
-                stderr_lines.append(_line)
+            while chunk := proc.stderr.read(4096):
+                had_stderr = True
+                stderr_hint = stderr_hint or _failure_hint(chunk)
 
     stderr_thread = threading.Thread(target=_drain_stderr, daemon=True)
     stderr_thread.start()
@@ -814,68 +808,89 @@ def run_claude_code(
     try:
         assert proc.stdout is not None
         for raw_line in proc.stdout:
+            if secret in raw_line:
+                failure = "process_error"
+                continue
             line = raw_line.strip()
             if not line:
                 continue
+            # A successful result must be the last non-empty record.
+            if final_text:
+                failure = "process_error"
+                continue
             try:
                 parsed = json.loads(line)
-            except json.JSONDecodeError:
-                logger.warning("sandbox.stream_json.malformed", preview=line[:200])
+            except (ValueError, RecursionError):
+                malformed += 1
+                continue
+            if not isinstance(parsed, dict):
+                malformed += 1
+                continue
+
+            # Drain the stream after a fatal error without emitting a later success.
+            if hint := _stream_failure(parsed):
+                if failure in (None, "api_error", "error_during_execution"):
+                    failure = hint
+            if failure:
                 continue
 
             kind = parsed.get("type")
-
             if kind == "result":
-                final_text = parsed.get("result") or "".join(accumulated_text)
+                result = parsed.get("result")
+                if (
+                    parsed.get("subtype") != "success"
+                    or not isinstance(result, str)
+                    or not result.strip()
+                ):
+                    failure = "process_error"
+                    continue
+                final_text = result
                 try:
                     num_turns = int(parsed.get("num_turns") or 0)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     num_turns = 0
                 try:
                     duration_ms = int(parsed.get("duration_ms") or 0)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     duration_ms = 0
                 continue
 
             if kind == "system":
                 continue
 
-            for event in _flatten_stream_event(parsed, tool_names_by_id):
-                if event["type"] == "text":
-                    accumulated_text.append(event["text"])
-                yield event  # type: ignore[misc]
+            yield from _flatten_stream_event(parsed, tool_names_by_id)  # type: ignore[misc]
 
         returncode = proc.wait()
         stderr_thread.join()
-        stderr_text = "".join(stderr_lines)
     finally:
         killer.cancel()
         if proc.poll() is None:
             proc.kill()
             proc.wait()
-        # Persist everything Claude Code wrote: rotated refresh tokens, new
-        # session history files, any settings updates. Must be inside finally
-        # so it runs even when the caller abandons the generator (GeneratorExit
-        # is thrown at a yield), preventing loss of OAuth tokens and session
-        # history on mid-stream cancellation.
+        # Retain workspace edits and session history even on early cancellation.
         volume.commit()
 
-    if returncode != 0:
+    if malformed:
+        logger.warning("sandbox.stream_json.malformed", count=malformed)
+    if returncode != 0 or failure or not final_text:
+        reason = failure or stderr_hint or "process_error"
         logger.warning(
-            "sandbox.nonzero_exit",
+            "sandbox.claude_failed",
             session_id=session_id,
             returncode=returncode,
-            stderr=stderr_text[:500],
+            reason=reason,
+            had_stderr=had_stderr,
         )
+        status = f"exited with code {returncode}" if returncode else "reported a failure"
         yield {
             "type": "error",
-            "message": (f"Claude Code exited with code {returncode}: {stderr_text.strip()[:500]}"),
+            "message": f"[{reason}] Claude Code {status}. {_FAILURES[reason]}",
         }
         return
 
     yield {
         "type": "done",
-        "final_text": final_text or "".join(accumulated_text),
+        "final_text": final_text,
         "num_turns": num_turns,
         "duration_ms": duration_ms,
     }

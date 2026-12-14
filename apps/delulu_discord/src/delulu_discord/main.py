@@ -15,10 +15,33 @@ from delulu_discord.dispatcher import SandboxDispatcher
 from delulu_discord.handlers import MessageHandler
 from delulu_discord.repo_allowlist import RepoAllowlist
 from delulu_discord.repo_config import RepoConfig
-from delulu_discord.session_manager import SessionManager
+from delulu_discord.session_manager import SessionManager, UnknownThreadError
 from delulu_discord.settings import Settings
 
 logger = structlog.get_logger()
+
+
+def _is_owner(client: discord.Client, user: discord.User | discord.Member) -> bool:
+    """Only the application owner may operate this bot, even in shared guilds."""
+    app = client.application
+    if app is None or user is None or user.bot:
+        return False
+    # For a team application the generic owner can be a synthetic user.
+    # Never fall back to it when the team's owner is unavailable.
+    owner_id = app.team.owner_id if app.team is not None else getattr(app.owner, "id", None)
+    return owner_id is not None and owner_id > 0 and user.id == owner_id
+
+
+class _OwnerCommandTree(app_commands.CommandTree):
+    async def interaction_check(self, interaction: discord.Interaction, /) -> bool:
+        # discord.py runs this before *both* slash commands and autocomplete.
+        if _is_owner(self.client, interaction.user):
+            return True
+        if interaction.type is discord.InteractionType.autocomplete:
+            await interaction.response.autocomplete([])
+        else:
+            await interaction.response.send_message("This bot is private.", ephemeral=True)
+        return False
 
 
 def _strip_mention(content: str, bot_id: int) -> str:
@@ -43,7 +66,7 @@ def create_bot(settings: Settings) -> tuple[discord.Client, SessionManager]:
     # closure-over-deps registration in commands.register_slash_commands
     # has a tree to attach to, and on_ready can call .sync() to push
     # the commands to Discord at bot startup.
-    tree = app_commands.CommandTree(client)
+    tree = _OwnerCommandTree(client)
 
     # ── Wire up components ───────────────────────────────────
     session_manager = SessionManager(
@@ -95,8 +118,8 @@ def create_bot(settings: Settings) -> tuple[discord.Client, SessionManager]:
 
     @client.event
     async def on_message(message: discord.Message):
-        # Ignore own messages and other bots
-        if message.author == client.user or message.author.bot:
+        # Reject before any thread lookup, attachment download or dispatch.
+        if message.webhook_id is not None or not _is_owner(client, message.author):
             return
 
         bot_user = client.user
@@ -106,23 +129,17 @@ def create_bot(settings: Settings) -> tuple[discord.Client, SessionManager]:
         bot_mentioned = bot_user in message.mentions
         channel = message.channel
 
-        # Thread reply: auto-continue if this thread is already ours, otherwise
-        # require an explicit @-mention to pull us into the conversation.
+        # Old and new deployments share a bot ID. Only an owner-era session
+        # created by a fresh top-level mention authorizes a thread reply.
         if isinstance(channel, discord.Thread):
-            # Check ``channel.owner_id`` first — purely in-memory and
-            # avoids the DB hit on the common case (bot-created
-            # threads). Only fall through to ``get_session`` when we
-            # might own the thread but didn't create it ourselves
-            # (e.g. session inherited a thread created by the user).
-            owns_thread = channel.owner_id == bot_user.id
-            if not owns_thread:
-                owns_thread = await session_manager.get_session(channel.id) is not None
-            if not (owns_thread or bot_mentioned):
-                return
             prompt = _strip_mention(message.content, bot_user.id)
             if not prompt:
                 return
-            await handler.handle_thread_reply(message, prompt)
+            try:
+                await handler.handle_thread_reply(message, prompt)
+            except UnknownThreadError:
+                if bot_mentioned or channel.owner_id == bot_user.id:
+                    await channel.send("Start a new thread by mentioning me in the parent channel.")
             return
 
         # Top-level channel message: only respond when explicitly mentioned.

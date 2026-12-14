@@ -1,7 +1,7 @@
 """Shared row + result schemas for scoring.
 
 One schema used by data-gen output, RL rollouts, and eval — so a row produced by
-data/datagen can be scored unchanged in both training and eval.
+tools/datagen can be scored unchanged in both training and eval.
 """
 
 from __future__ import annotations

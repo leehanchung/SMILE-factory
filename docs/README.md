@@ -14,7 +14,7 @@ still live next to their app under `apps/<app>/prd/`.
 | [monorepo-conventions.md](monorepo-conventions.md) | How pre-commit, CI, branch protection, and per-app Makefiles interact in this multi-pyproject layout. Read before touching `.pre-commit-config.yaml`, `.github/workflows/delulu-deploy.yaml`, or root tooling. |
 | [development.md](development.md) | Setup, linting, testing, training, and code conventions. |
 | [architecture.md](architecture.md) | LoRA-Instruct SFT recipe design (`training/lora_instruct`). |
-| [plan-deep-agent-rl.md](plan-deep-agent-rl.md) | Architecture + rationale for the deep-research training/eval infra (shared `libs/dr_agent`, `services/search_server`, `data/datagen`, `eval/`, slime RL recipe). |
+| [plan-deep-agent-rl.md](plan-deep-agent-rl.md) | Architecture + rationale for the deep-research training/eval infra (shared `libs/dr_agent`, `services/search_server`, `tools/datagen`, `eval/`, slime RL recipe). |
 
 ## Plans
 

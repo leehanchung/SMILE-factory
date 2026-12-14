@@ -13,7 +13,7 @@ out/
 lora-redpajama/
 
 # Scraped job data
-data/scrapers/job_postings/
+/tools/scrapers/job_postings/
 
 # Dev environment files
 .venv/
@@ -191,3 +191,7 @@ cython_debug/
 
 # Ruff cache (added for apps/ sub-projects)
 .ruff_cache/
+
+# Private local data and legacy delulu state
+/data/
+/delulu/

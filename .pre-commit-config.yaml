@@ -40,7 +40,7 @@ repos:
         args:
         - --py3-plus
         - --keep-runtime-typing
-# Modern ruff scoped to apps/ and training/. Each sub-project's
+# Modern ruff scoped to apps/, training/ and tools/datagen/. Each sub-project's
 # pyproject.toml supplies its own ruff config via per-file-style
 # discovery. Version should match the ruff each sub-project's uv.lock
 # resolves (see docs/monorepo-conventions.md).
@@ -48,10 +48,32 @@ repos:
     rev: v0.17.5
     hooks:
     -   id: ruff
-        files: ^(apps|training)/.*\.py$
+        files: ^(apps|training|tools/datagen)/.*\.py$
         args: [--fix]
     -   id: ruff-format
-        files: ^(apps|training)/.*\.py$
+        files: ^(apps|training|tools/datagen)/.*\.py$
+-   repo: local
+    hooks:
+    -   id: inline-comments
+        name: Reject new inline code comments
+        language: python
+        additional_dependencies: &comment_parsers
+        - tree-sitter==0.26.0
+        - tree-sitter-swift==0.7.4
+        - tree-sitter-bash==0.25.0
+        - tree-sitter-javascript==0.25.0
+        - tree-sitter-typescript==0.23.2
+        entry: python tools/quality/inline_comments.py --staged
+        pass_filenames: false
+        always_run: true
+    -   id: inline-comments-tests
+        name: Test inline comment checker
+        language: python
+        additional_dependencies: *comment_parsers
+        entry: python tools/quality/test_inline_comments.py
+        pass_filenames: false
+        always_run: true
+        stages: [manual]
 # Conventional Commits on every local commit message. Keep the type list
 # in sync with .github/workflows/pr-title.yml and CLAUDE.md. Merge,
 # fixup! and squash! commits are allowed (no --strict).

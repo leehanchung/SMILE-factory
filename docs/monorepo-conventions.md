@@ -83,10 +83,8 @@ and they all have to agree for the pipeline to be coherent.
 Our config has a single ruff setup (`v0.17.5`, `ruff` + `ruff-format`)
 scoped by path to the active Python projects:
 
-- `files: ^(apps|training)/.*\.py$` — runs on everything under `apps/`
-  and `training/`. Both trees are uv-managed and share this one modern
-  ruff pin. (LoRA used to be linted by a separate legacy ruff hook at
-  the repo root; the Poetry→uv migration folded it into this one.)
+- `files: ^(apps|training|tools/datagen)/.*\.py$` — runs on Python files under
+  `apps/`, `training/` and `tools/datagen/`. These projects share one Ruff pin.
 
 The key detail: pre-commit's ruff binary lives in its own isolated
 env, managed by pre-commit. It is NOT the ruff from
@@ -97,6 +95,23 @@ itself** walks up from the file looking for a `pyproject.toml`, finds
 (`target-version`, `line-length`, `[tool.ruff.lint]`, etc.). So the
 ruff *version* is shared across all projects, but the *rules* are
 per-project.
+
+### Inline comments
+
+The `inline-comments` hook checks the staged snapshot. The PR and merge queue
+workflow runs the same checker against the merge base. Both inspect added or
+edited lines in Python, Swift, Bash, JavaScript and TypeScript, including JSX
+and TSX. Unchanged lines and pure renames keep their existing comments.
+
+Write the intent into the code. Use a separate line above the code for
+constraints that a reader cannot infer. Python tooling directives such as
+`# noqa: E501`, `# type: ignore[arg-type]` and `# pragma: no cover` remain valid.
+The checker parses entire files so a marker inside a string can be distinguished
+from a comment. It reports locations without echoing source.
+
+Run `pre-commit run inline-comments` for staged changes or
+`pre-commit run inline-comments --from-ref origin/main --to-ref HEAD` for the
+branch. A branch check requires local history for both revisions.
 
 ### The version-drift trap
 

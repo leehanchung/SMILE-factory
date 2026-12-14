@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import discord
 import structlog
 
-from delulu_discord.repo_allowlist import VISIBILITY_PRIVATE
+from delulu_discord.repo_allowlist import OWNER_REPO_RE, VISIBILITY_PRIVATE, VISIBILITY_PUBLIC
 from delulu_discord.streaming import LiveStatus, _render
 
 if TYPE_CHECKING:
@@ -18,6 +18,9 @@ if TYPE_CHECKING:
     from delulu_discord.settings import Settings
 
 logger = structlog.get_logger()
+ACCESS_DENIED = (
+    "Repository access could not be verified. Check the server allowlist and start a new thread."
+)
 
 
 class MessageHandler:
@@ -37,6 +40,23 @@ class MessageHandler:
         self.repo_config = repo_config
         self.repo_allowlist = repo_allowlist
 
+    async def _visibility(self, guild: discord.Guild | None, repo_url: str) -> str | None:
+        repo = _short_repo_from_url(repo_url)
+        if guild is None or not guild.id or not repo:
+            return None
+        try:
+            value = await self.repo_allowlist.get_visibility(guild.id, repo)
+        except Exception:
+            logger.warning("repo_allowlist.unavailable")
+            return None
+        return value if value in (VISIBILITY_PUBLIC, VISIBILITY_PRIVATE) else None
+
+    async def _still_allowed(self, guild, session) -> bool:
+        if session.repo_url is None:
+            return not session.is_private
+        expected = VISIBILITY_PRIVATE if session.is_private else VISIBILITY_PUBLIC
+        return await self._visibility(guild, session.repo_url) == expected
+
     async def handle_channel_message(self, message: discord.Message, prompt: str) -> None:
         """New @-mention in a channel → create thread, dispatch task.
 
@@ -49,30 +69,19 @@ class MessageHandler:
         and the sandbox falls through to the empty-workspace
         general-Q&A path.
         """
-        thread_name = prompt[:50].strip() or "Claude Code task"
-        thread = await message.create_thread(name=thread_name)
-
         binding = await self.repo_config.get(message.channel.id)
         if binding is None:
             repo_url, ref = None, self.settings.default_git_ref
             is_private = False
         else:
             repo_url, ref = binding
-            # Look up the repo's visibility on the server's allowlist.
-            # Bound repos are *almost always* on the allowlist (because
-            # /setrepo enforces it at bind time), but defensive: if a
-            # repo was removed from the allowlist after binding, the
-            # lookup returns None and we fall back to public — which
-            # means the dispatch goes through unauthenticated and
-            # fails cleanly on a private repo with the standard git
-            # auth error rather than an opaque crash.
-            owner_repo = _short_repo_from_url(repo_url)
-            if message.guild is not None and owner_repo is not None:
-                visibility = await self.repo_allowlist.get_visibility(message.guild.id, owner_repo)
-                is_private = visibility == VISIBILITY_PRIVATE
-            else:
-                is_private = False
+            visibility = await self._visibility(message.guild, repo_url)
+            if visibility is None:
+                await message.channel.send(ACCESS_DENIED)
+                return
+            is_private = visibility == VISIBILITY_PRIVATE
 
+        thread = await message.create_thread(name=prompt[:50].strip() or "Claude Code task")
         session = await self.sessions.create_session(
             thread.id,
             repo_url=repo_url,
@@ -85,7 +94,7 @@ class MessageHandler:
             "task.new",
             thread_id=thread.id,
             session_id=session.session_id,
-            prompt_preview=prompt[:80],
+            prompt_length=len(prompt),
             attachment_count=len(attachments),
             repo_url=repo_url,
             ref=ref,
@@ -102,6 +111,9 @@ class MessageHandler:
         assert isinstance(thread, discord.Thread)
 
         session, is_new = await self.sessions.get_or_create(thread.id)
+        if not await self._still_allowed(message.guild, session):
+            await thread.send(ACCESS_DENIED)
+            return
         resume = not is_new
         attachments = await _download_attachments(message)
 
@@ -110,6 +122,7 @@ class MessageHandler:
             thread_id=thread.id,
             session_id=session.session_id,
             resume=resume,
+            prompt_length=len(prompt),
             attachment_count=len(attachments),
         )
 
@@ -172,10 +185,15 @@ class MessageHandler:
         )
         live.start()
 
-        final_text = ""
-        duration_ms = 0
-        error_message: str | None = None
+        # The allowlist can change during downloads or thread setup. Recheck
+        # just before every dispatch, including TTL renewals and resumed tasks.
+        if not await self._still_allowed(thread.guild, session):
+            await live.finalize_error()
+            await thread.send(ACCESS_DENIED)
+            return
 
+        final_text = None
+        duration_ms = 0
         try:
             async for event in self.dispatcher.run_task(
                 session_id=session.session_id,
@@ -188,31 +206,28 @@ class MessageHandler:
                 attachments=attachments,
                 message_id=message_id,
             ):
+                if not isinstance(event, dict) or final_text is not None or event.get("is_error"):
+                    raise ValueError("Invalid sandbox event stream")
+                kind = event.get("type")
+                if kind == "done":
+                    final_text = event.get("final_text")
+                    if not isinstance(final_text, str) or not final_text.strip():
+                        raise ValueError("Empty final response")
+                    duration_ms = int(event.get("duration_ms", 0))
+                elif kind not in ("thinking", "text", "tool_use", "tool_result"):
+                    raise ValueError("Sandbox failed or returned an unknown event")
                 live.push(event)
-                etype = event.get("type") if isinstance(event, dict) else None
-                if etype == "done":
-                    final_text = event.get("final_text") or final_text
-                    duration_ms = int(event.get("duration_ms") or 0)
-                elif etype == "error":
-                    error_message = event.get("message") or "unknown error"
+            if final_text is None:
+                raise ValueError("Missing final response")
         except Exception:
-            logger.exception("task.failed", session_id=session.session_id)
+            logger.warning("task.failed")
             await live.finalize_error()
-            await thread.send("Something went wrong running that task. Check the logs.")
+            await thread.send("The task did not complete successfully. Check the sandbox status.")
             return
 
         num_tools = sum(
             1 for e in live.transcript if isinstance(e, dict) and e.get("type") == "tool_use"
         )
-
-        if error_message:
-            await live.finalize_error()
-            await thread.send(
-                f"⚠️ {error_message}",
-                allowed_mentions=discord.AllowedMentions.none(),
-                suppress_embeds=True,
-            )
-            return
 
         await live.finalize_done(num_tools=num_tools, duration_ms=duration_ms)
         await self._post_result(thread, final_text)
@@ -242,25 +257,13 @@ class MessageHandler:
 
 
 def _short_repo_from_url(repo_url: str) -> str | None:
-    """Return ``owner/repo`` from a stored repo URL, or None if unparseable.
-
-    Mirrors the logic in ``streaming._short_repo_name`` but returns
-    ``None`` on failure (instead of falling back to the raw URL)
-    because the caller uses the result as an allowlist key — a bad
-    parse should skip the lookup, not query for a nonsense entry.
-    """
-    from urllib.parse import urlparse
-
-    url = repo_url.strip().rstrip("/")
-    if url.endswith(".git"):
-        url = url[:-4].rstrip("/")
-    if url.startswith("git@"):
-        _, _, path = url[len("git@") :].partition(":")
-    else:
-        path = urlparse(url).path.lstrip("/")
-    parts = [p for p in path.split("/") if p]
-    if len(parts) >= 2:
-        return f"{parts[-2]}/{parts[-1]}"
+    """Accept only an exact GitHub repository URL, never arbitrary matching suffixes."""
+    if not isinstance(repo_url, str):
+        return None
+    for prefix in ("https://github.com/", "git@github.com:"):
+        if repo_url.startswith(prefix):
+            repo = repo_url[len(prefix) :].removesuffix("/").removesuffix(".git")
+            return repo if OWNER_REPO_RE.fullmatch(repo) else None
     return None
 
 

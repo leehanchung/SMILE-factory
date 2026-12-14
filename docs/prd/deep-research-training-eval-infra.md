@@ -51,7 +51,7 @@ chroma context-1-data-gen.
      shared `dr_agent` loop, fills the slime `Sample` contract incl. `loss_mask`).
    - `plugins/reward.py::reward_func` → `--custom-rm-path` (shim to `dr_agent.rewards`).
 
-6. **`data/datagen` = `core/` base stages + `domains/<name>/` subclasses**, stages
+6. **`tools/datagen` = `core/` base stages + `domains/<name>/` subclasses**, stages
    as runnable modules with a `__main__.py` orchestrator, output written
    `raw/ → verified/ → final/` (not mutate-in-place). Generated tasks carry ground
    truth and conform to the `dr_agent` scoring schema, so data doubles as
@@ -62,7 +62,7 @@ chroma context-1-data-gen.
 ```
 libs/dr_agent/              shared agent loop + tools + reward registry + prompts
 services/search_server/     tool/search HTTP service (bm25/dense/web backends)
-data/datagen/               core/ + domains/<name>/ synthetic task generation
+tools/datagen/               core/ + domains/<name>/ synthetic task generation
 eval/                       BenchFlow-run: benchmarks/<name>/tasks/ + _tooling/ (driver, serving, scorers)
 training/rl_deepresearch/   slime recipe: plugins/ + configs/ + launch/ + engine(README)
 ```
