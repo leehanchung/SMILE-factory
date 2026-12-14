@@ -52,6 +52,15 @@ repos:
         args: [--fix]
     -   id: ruff-format
         files: ^(apps|training|tools/datagen)/.*\.py$
+-   repo: local
+    hooks:
+    -   id: inline-comments
+        name: Reject new inline code comments
+        language: python
+        additional_dependencies: [Pygments==2.21.0]
+        entry: python tools/quality/inline_comments.py --staged
+        pass_filenames: false
+        always_run: true
 # Conventional Commits on every local commit message. Keep the type list
 # in sync with .github/workflows/pr-title.yml and CLAUDE.md. Merge,
 # fixup! and squash! commits are allowed (no --strict).
