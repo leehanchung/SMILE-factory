@@ -93,6 +93,26 @@ class InlineCommentsTest(unittest.TestCase):
             )
         self.check_cli("--staged")
 
+    def test_multiline_literals_and_shell_expansion(self):
+        self.stage("prompt.py", 'text = """start\ntext # literal\nend"""\n')
+        self.stage("sample.swift", 'let text = """\n  hi // text\n  """\n')
+        self.stage(
+            "script.sh",
+            '#!/bin/sh\necho "${arg#prefix}"\ncat <<EOF\nx # literal\nEOF\n',
+        )
+        self.stage("sample.ts", "const pattern = /https?:\\/\\//;\n")
+        self.check_cli("--staged")
+        self.stage("sample.ts", "const value = 2; /* trailing */\n")
+        self.assertIn("sample.ts:1", self.check_cli("--staged", fails=True))
+
+    def test_pure_rename_and_new_line_with_spaces_in_path(self):
+        self.git("mv", "existing.py", "new name.py")
+        self.check_cli("--staged")
+        self.stage("new name.py", BASELINE + "x = 1  # new\n")
+        result = self.check_cli("--staged", fails=True)
+        self.assertIn("new name.py:2", result)
+        self.assertNotIn("new name.py:1", result)
+
     def test_ci_ignores_changes_unique_to_base_branch(self):
         self.git("checkout", "-qb", "upstream")
         self.stage("existing.py", "value = 1\n")
