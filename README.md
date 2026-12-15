@@ -198,13 +198,13 @@ make -C apps/delulu_discord fmt       # ruff format (writes)
 ### Pre-commit hook
 
 The repo-root [`.pre-commit-config.yaml`](.pre-commit-config.yaml)
-runs Ruff under `apps/`, `training/` and `tools/datagen/`. It also checks
-[inline comments](docs/monorepo-conventions.md#inline-comments) and commit messages. To
-enable it on your laptop:
+runs Ruff on staged Python files under `apps/`, `training/` and
+`tools/datagen/`. It also checks [inline comments](docs/monorepo-conventions.md#inline-comments)
+and commit messages. To enable both hooks on your laptop:
 
 ```bash
 uv tool install pre-commit   # one-time
-pre-commit install           # installs the git hook
+pre-commit install           # installs pre-commit and commit-msg
 ```
 
 After this, every `git commit` runs trailing-whitespace, EOF, TOML/YAML,
@@ -246,8 +246,8 @@ run separately from deployment. PR titles are checked by
 
 - **`changes`** — a `dorny/paths-filter` job that emits four outputs
   (`bot` / `bot_runtime` / `sandbox` / `sandbox_runtime`) driving
-  which CI and deploy jobs run. The `_runtime` variants exclude
-  `tests/**` so test-only edits run CI but don't redeploy.
+  which CI and deploy jobs run. The current [filter behavior](docs/monorepo-conventions.md#gh-actions-ci-in-this-monorepo)
+  can select both deployments even for test or documentation changes.
 - **`delulu-discord-ci`** — runs `ruff check`, `ruff format --check`,
   and `pytest` inside `apps/delulu_discord`. Fires on pull requests
   and on pushes to main.
@@ -265,7 +265,9 @@ run separately from deployment. PR titles are checked by
   manual dispatch. Verify the deployed worker revision separately when
   its deploy job was skipped.
 
-The change filter runs on every PR. Matching pushes to main can deploy.
+Pull requests run the change filter with deployment disabled. A push to
+main touching `apps/**`, the root `Makefile` or the deployment workflow can
+deploy **both** services, even for changes to an unrelated app.
 **Manual dispatch also requests both production deployments.**
 Modal deploys happen on the GH runner with a dedicated CI-only token,
 not the droplet's runtime token — the droplet's role is now narrowed

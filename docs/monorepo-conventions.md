@@ -92,20 +92,22 @@ per app per phase:
 - `delulu-sandbox-modal-deploy` — `modal deploy`, same working-dir
 - `delulu-discord-deploy` — SSH droplet + rebuild container (no working-dir, SSH script does its own `cd`)
 
-A `changes` job running `dorny/paths-filter` decides which of the
-CI/CD jobs actually run via `if:` conditions on their respective
-filter outputs. That's the path-filter mechanism — it's what makes a
-PR confined to root docs skip both delulu CI jobs and a bot-only PR skip the sandbox
-jobs.
+The `changes` job runs `dorny/paths-filter` with `predicate-quantifier: some`.
+A file only needs to match one pattern. A negated pattern such as
+`!apps/delulu_discord/prd/**` matches paths outside that directory,
+including unrelated apps and root docs. The [filter log for PR #137](https://github.com/leehanchung/SMILE-factory/actions/runs/49438224599/job/152180623692)
+shows Markdown files matching all four filters. Check the actual outputs
+before assuming that a job will be skipped.
 
 The per-app `working-directory` is how CI avoids the pre-commit
 "walks upward looking for pyproject" trick: CI just `cd`s into the
 app before it does anything, so `uv run ruff check .` picks up the
 right config automatically.
 
-Changes inside a cloud app can trigger deployment even when they only edit
-Markdown. The workflow lists exclusions for `prd/` and for `tests/` in
-runtime filters. Manual dispatch requests both deployments.
+PRs cannot deploy through this workflow. On a push to main, the workflow
+runs for `apps/**`, the root `Makefile` or `.github/workflows/delulu-deploy.yaml`.
+**Any of these changes can deploy both services**, including Markdown, tests
+and PRDs. Manual dispatch also requests both deployments.
 Read the [cutover requirements](../apps/delulu_discord/CLAUDE.md#first-owner-only-rollout)
 before merging a change that could deploy.
 
@@ -204,14 +206,14 @@ cd apps/delulu_discord && make check && make test
 # REMOTE — push triggers the workflow
 git push && gh pr create
   ↓ pull_request event fires delulu-deploy.yaml
-  ↓ changes job: bot=true, sandbox=false
+  ↓ changes job: bot=true, sandbox=true
   ↓ delulu-discord-ci runs
     ↓ (cd apps/delulu_discord)
     ↓ uv sync --extra dev
     ↓ uv run ruff check .
     ↓ uv run ruff format --check .
     ↓ uv run pytest
-  ↓ delulu-sandbox-modal-ci skipped (no sandbox changes)
+  ↓ delulu-sandbox-modal-ci runs in parallel
   ↓ pr-title.yml: pr-title-lint runs (separate workflow, all PRs)
   ↓ agent-review.yml: check both review receipts on this head
   ↓ CD jobs skipped (pull_request event, not push)
@@ -219,8 +221,8 @@ git push && gh pr create
 # MERGE — branch protection decides
 merge → main push → same workflow fires
   ↓ CI jobs run against the merge commit
-  ↓ delulu-sandbox-modal-deploy skipped (sandbox_runtime filter says no)
-  ↓ delulu-discord-deploy runs → SSH droplet → rebuild → restart
+  ↓ delulu-sandbox-modal-deploy runs after successful sandbox CI
+  ↓ delulu-discord-deploy follows successful bot CI and worker deployment
 ```
 
 Four layers, same file, each with its own scope and its own config
