@@ -8,8 +8,8 @@ This report is a **static reading of shipped JavaScript**, not a runtime test or
 
 - Archive: `/Applications/Silico.app/Contents/Resources/app.asar`, SHA-256 `568c230add76b26ba62acfd25021824fe01a914e558b05ad0d8bc1352d5071da`.
 - Main member: `out/main/index.js`, SHA-256 `56c0d54f7d2dca103b15a3fe1315d67f29b12649ed824629a3b5713654319089`.
-- Citation target **M**: formatted main process (`../evidence/main-analysis/main.js`, local only), SHA-256 `cc9f30f27393c5d3b6383c87c1879de35d80f68c2b226534d5ea38e4c56b3af6`, 7,803 lines. This local, ignored derivative was produced with Prettier's Babel parser from the extracted member. Line references below refer to this derivative. Retain its hash if regenerating with another formatter version or configuration.
-- Preloads: connection-shell bridge (`../extracted/app/out/preload/index.js`, local only) and lab bridge (`../extracted/app/out/preload/lab.js`, local only). Each is one minified module.
+- Citation target **M**: [formatted main process](../evidence/main-analysis/main.js), SHA-256 `cc9f30f27393c5d3b6383c87c1879de35d80f68c2b226534d5ea38e4c56b3af6`, 7,803 lines. This local, ignored derivative was produced with Prettier's Babel parser from the extracted member. Line references below refer to this derivative. Retain its hash if regenerating with another formatter version or configuration.
+- Preloads: [connection-shell bridge](../extracted/app/out/preload/index.js) and [lab bridge](../extracted/app/out/preload/lab.js). Each is one minified module.
 
 The **M** references are ordinary source evidence, distinct from any REA-generated Evidence IDs in the parent investigation.
 
