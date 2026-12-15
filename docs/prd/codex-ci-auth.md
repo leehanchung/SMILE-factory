@@ -1,5 +1,10 @@
 # Codex CLI auth in CI/CD via ChatGPT account
 
+> Historical design. For the current PR reviewers and credentials, see
+> [agent approvals](../monorepo-conventions.md#agent-approvals).
+> The optional local command and on-demand Claude mentions run separately.
+
+
 **Status:** v1-shipped · v2-parked
 
 Plan to authenticate the Codex CLI inside this repo's GitHub Actions

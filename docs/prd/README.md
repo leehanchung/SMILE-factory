@@ -5,6 +5,11 @@ shipped behavior — see each file's `**Status:**` header for where it actually
 stands in the code. Cross-cutting PRDs live here under `docs/prd/`; app-specific
 ones live under `apps/<app>/prd/`.
 
+The review system changed in [#134](https://github.com/leehanchung/SMILE-factory/pull/134).
+Use [agent approvals](../monorepo-conventions.md#agent-approvals) for current CI.
+Cloud plans below predate the owner-only rollout. The [current sandbox](../../apps/delulu_sandbox_modal/AUTHENTICATION.md)
+uses read-only GitHub access and disables `/commit`.
+
 **Status vocabulary:** `not-started` (plan written, no code) · `in-progress` ·
 `complete` (intended work landed; explicitly deferred options remain parked) ·
 `v1-shipped · v2-parked` (core landed, extensions deferred) · `parked`
@@ -21,16 +26,16 @@ delete-on-ship convention, e.g. the removed `streaming.md`).
 |---|---|---|
 | [monorepo-reorg.md](monorepo-reorg.md) | `complete` | Waves 0–5 and 7 landed; optional Wave 6 is deferred until a third delulu app exists. |
 | [deep-research-training-eval-infra.md](deep-research-training-eval-infra.md) | `in-progress` | Training + eval infra for a deep-research agent: shared `libs/dr_agent`, `services/search_server`, `tools/datagen`, `eval/`, slime RL recipe. Scaffold + reward registry landed; loops/backends are stubs. |
-| [codex-ci-auth.md](codex-ci-auth.md) | `v1-shipped · v2-parked` | Codex CLI auth in CI via ChatGPT `auth.json` (not `OPENAI_API_KEY`). Core landed; API-key fallback + multi-identity parked. |
+| [codex-ci-auth.md](codex-ci-auth.md) | `v1-shipped · v2-parked` | Historical Codex CLI authentication design. The separate scheduled refresh remains, but PR review now uses the Responses API. |
 | [claude-action-install-flake.md](claude-action-install-flake.md) | `not-started` | Work around `claude-code-action` native installer reporting success while the binary is absent. |
-| [code-review-skip-approve.md](code-review-skip-approve.md) | `shipped` | The code-review bot **approves** on the doc-only skip path instead of leaving a non-approving comment. Live in `.claude/commands/review-pr.md`; delete candidate. |
+| [code-review-skip-approve.md](code-review-skip-approve.md) | `shipped` | Historical skip behavior. Current checks review documentation changes. |
 | [code-review-stale-context.md](code-review-stale-context.md) | `not-started` | Make the reviewer read context files from PR head, not base, to stop hallucinated findings. |
 
 ## delulu_discord (`apps/delulu_discord/prd/`)
 
 | PRD | Status | Scope |
 |---|---|---|
-| [repo-provisioning.md](../../apps/delulu_discord/prd/repo-provisioning.md) | `v1-shipped · v2-parked` | **Anchor feature.** `/setrepo`, allowlist + admin cmds, bare-cache + worktree, `max_containers=1`, `/commit` push. v1 core shipped; large v2 list (per-repo Dict coordination, `/refresh`, workspace GC, auto-PR, GitHub App identity) parked. |
+| [repo-provisioning.md](../../apps/delulu_discord/prd/repo-provisioning.md) | `v1-shipped · v2-parked` | **Anchor feature.** `/setrepo`, allowlist + admin cmds, bare-cache + worktree, `max_containers=1`, historical `/commit` push (now disabled). v1 core shipped; large v2 list (per-repo Dict coordination, `/refresh`, workspace GC, auto-PR, GitHub App identity) parked. |
 | [private-repos.md](../../apps/delulu_discord/prd/private-repos.md) | `v1-shipped · v2-parked` | Extends repo-provisioning to private repos (PAT clone/fetch, `🔒` subtitle, PAT-gated admin). v1 shipped (#72); multi-identity / per-user PATs / SSH / non-GitHub hosts parked. |
 | [cancel-run.md](../../apps/delulu_discord/prd/cancel-run.md) | `not-started` | Cancel an in-flight dispatch from Discord (button → `task.cancel()`, no volume commit on cancel, self-only auth). |
 | [setrepo-persistence-bug.md](../../apps/delulu_discord/prd/setrepo-persistence-bug.md) | `bug-open` | `/setrepo` binding lost after bot restart — `modal.Dict` `.aio` put-path may silently drop writes. |
