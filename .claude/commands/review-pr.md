@@ -15,13 +15,18 @@ a CI reviewer. If acting as the author, return local findings only.
 
 ## Repository context
 
-The active project is the **delulu Discord orchestrator**:
+The three delulu projects have distinct roles.
 
-- `apps/delulu_discord` — Discord bot, runs in Docker on a VPS.
-  Runtime changes can trigger a bot container rebuild.
-- `apps/delulu_sandbox_modal` — Modal sandbox function that runs
-  Claude Code. Runtime changes can trigger a Modal redeploy.
-- `apps/delulu_local` — local Mac assistant and MCP tools. No cloud deployment.
+- `apps/delulu_discord` — Discord gateway running in Docker on a VPS.
+- `apps/delulu_sandbox_modal` — Modal worker running Claude Code.
+- `apps/delulu_local` — Mac assistant and local MCP tools.
+
+Check the base branch's `.github/workflows/delulu-deploy.yaml` and any
+proposed changes to it. PR events skip deployment. A push to main touching
+**any** `apps/**` path, the root `Makefile` or that workflow can deploy
+both cloud services, even for local app, documentation or test changes.
+Flag this risk in the deployment section and distinguish it from which
+services actually need an update.
 
 LoRA-Instruct fine-tuning code lives under `training/lora_instruct/`.
 Lower review priority unless the PR explicitly touches it.
@@ -33,7 +38,8 @@ Lower review priority unless the PR explicitly touches it.
 
 ## Step 1 — Pre-flight
 
-Inspect the PR state, author and head SHA. Stop without submitting for a
+Inspect the PR state, author and head SHA. Check whether the current
+GitHub account is the PR author. If so, keep the review local. Stop without submitting for a
 draft or closed PR. Review docs and PRDs for factual errors, unsafe commands
 and changes to agent behavior. Never approve solely because of a file extension.
 
@@ -85,6 +91,9 @@ False positives erode trust.
 
 ## Step 5 — Write the review payload as ONE JSON file
 
+For a local review or without authorization to submit, report your findings
+and stop here. Only independent, authorized reviewers proceed to submission.
+
 Use the `Write` tool to create a unique private payload file for this PR
 and head SHA holding the **entire** Reviews API body — `event`,
 `body`, and `comments` together. It must be one file: GitHub needs
@@ -95,7 +104,7 @@ the whole body (Step 6 explains why splitting it silently breaks).
 {
   "commit_id": "<reviewed head SHA>",
   "event": "COMMENT",
-  "body": "## Review summary\n\n<verdict>\n\n## Deployment\n\n<which side needs a rebuild/redeploy, if any — omit this line when neither app is touched>",
+  "body": "## Review summary\n\n<verdict>\n\n## Deployment\n\n<which services need an update and which may actually deploy on merge>",
   "comments": [
     {
       "path": "relative/file/path.py",
