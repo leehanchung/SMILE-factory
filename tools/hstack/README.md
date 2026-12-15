@@ -17,6 +17,7 @@ Works as a native plugin on **Claude Code**, **OpenAI Codex**, and **Cursor** wi
 | `manning-tech-book-writing` | Manning Publications style, chapter structure, and writing standards |
 | `ml-paper-writing` | Publication-ready ML/AI research papers for NeurIPS, ICML, ICLR, ACL, AAAI, COLM — full writing process, citation verification, LaTeX, conference checklists |
 | `open-kimi-ppt` | Create, edit, replicate, and export presentations via Moonshot AI's PPTD format — delivers a self-contained `.pptd` project plus a locally exported `.pptx`. Fully offline; needs only Node.js 18+ (vendored from [jinwyp/open-ppt-skill](https://github.com/jinwyp/open-ppt-skill), MIT) |
+| [`setup-agent-code-review`](plugins/hstack/skills/setup-agent-code-review/SKILL.md) | Set up independent GitHub PR reviewers, verify approvals on each commit, and iterate on findings until review is complete |
 | `tech-writing` | Strategic tech blog posts and industry analysis — short-form (800-1,500 words) and long-form (2,000-4,000 words) with concision rules and AI pattern avoidance |
 
 For example, ask `concept-infographic` to explain a paper subsection, Bradley–Terry loss with a numerical example, or Conway's law with corresponding team and system diagrams. It produces a standalone infographic plus a source/verification brief. Raster rendering requires an available image-generation tool; a host without one can prepare the brief and production prompt. Use `open-kimi-ppt` when the requested output is a slide deck or PPTD/PPTX project.
