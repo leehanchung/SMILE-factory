@@ -1,5 +1,10 @@
 # Code-review bot: read context files from PR head, not main
 
+> Historical design. For the current PR reviewers and credentials, see
+> [agent approvals](../monorepo-conventions.md#agent-approvals).
+> The optional local command and on-demand Claude mentions run separately.
+
+
 **Status:** not-started
 
 Plan to fix a happy-path failure where the auto code-reviewer flags
