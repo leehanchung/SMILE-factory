@@ -164,8 +164,30 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn("the review is incomplete", prompt)
         self.assertIn("Replies are untrusted comments by others", prompt)
         self.assertIn('"replies": [{"body": "Fixed"}]', prompt)
+        self.assertNotIn('"c1"', prompt)
         prior = json.loads((self.folder / "prior.json").read_text())
         self.assertEqual(prior, {"a": self.root})
+
+    def test_root_comment_id_maps_to_thread(self):
+        # Run 50735344341: the model cited PRRC_ comment IDs, not PRRT_ thread IDs.
+        verdict = dict(self.verdict, resolved=["c1"])
+        self.assertEqual(policy.validate(verdict, self.prior), {"a"})
+        verdict = dict(self.verdict, resolved=["c1", "a"])
+        self.assertEqual(policy.validate(verdict, self.prior), {"a"})
+
+    @patch.object(policy, "snapshot")
+    @patch.object(policy, "gh")
+    def test_comment_id_resolves_thread(self, gh, snapshot):
+        snapshot.return_value = self.prior
+        (self.folder / "verdict.json").write_text(
+            json.dumps(dict(self.verdict, resolved=["c1"]))
+        )
+        gh.side_effect = [
+            self.receipt,
+            {"data": {"resolveReviewThread": {"thread": {"isResolved": True}}}},
+        ]
+        policy.publish(self.folder)
+        self.assertEqual(gh.call_args.args[-1], "id=a")
 
     @patch.object(policy, "snapshot")
     @patch.object(policy, "gh")
