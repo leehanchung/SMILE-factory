@@ -4,12 +4,13 @@ Personal agent plugin monorepo — one set of skills, three platforms.
 
 Works as a native plugin on **Claude Code**, **OpenAI Codex**, and **Cursor** without any build step. Each platform reads its own manifest and discovers the shared `plugins/hstack/skills/` directory.
 
-> HStack lives in [SMILE-factory](https://github.com/leehanchung/SMILE-factory/tree/main/tools/hstack). Edit skills in [`plugins/hstack/skills/`](plugins/hstack/skills/). The [standalone repository](https://github.com/leehanchung/hstack) is archived at v1.0.2.
+> HStack lives in [SMILE-factory](https://github.com/leehanchung/SMILE-factory/tree/main/tools/hstack). Edit skills in [`plugins/hstack/skills/`](plugins/hstack/skills/). The [standalone repository](https://github.com/leehanchung/hstack) is a read-only mirror, synced from SMILE-factory `main` on every change.
 
 ## Skills
 
 | Skill | Description |
 |-------|-------------|
+| [`ambitious`](plugins/hstack/skills/ambitious/SKILL.md) | Deepen a prompt rather than enlarge it: answer what an expert would do, which raw sources, methods and outside checks they would use, then rewrite the ask and plan a subagent fan-out with independent verification |
 | `concept-infographic` | Source-grounded visual explanations of paper mechanisms, mathematics, and conceptual relationships, with adaptive layouts, checked equations, and a bundled illustrated example |
 | `copy-editing` | Professional copy editing, grammar, style guide, AI writing pattern detection, and verbosity diagnosis |
 | `data-ai-tech-strategy` | Tech strategy and engineering principles for Data/AI/ML organizations |
@@ -17,6 +18,7 @@ Works as a native plugin on **Claude Code**, **OpenAI Codex**, and **Cursor** wi
 | `manning-tech-book-writing` | Manning Publications style, chapter structure, and writing standards |
 | `ml-paper-writing` | Publication-ready ML/AI research papers for NeurIPS, ICML, ICLR, ACL, AAAI, COLM — full writing process, citation verification, LaTeX, conference checklists |
 | `open-kimi-ppt` | Create, edit, replicate, and export presentations via Moonshot AI's PPTD format — delivers a self-contained `.pptd` project plus a locally exported `.pptx`. Fully offline; needs only Node.js 18+ (vendored from [jinwyp/open-ppt-skill](https://github.com/jinwyp/open-ppt-skill), MIT) |
+| [`setup-agent-code-review`](plugins/hstack/skills/setup-agent-code-review/SKILL.md) | Set up independent GitHub PR reviewers, verify approvals on each commit, and iterate on findings until review is complete |
 | `tech-writing` | Strategic tech blog posts and industry analysis — short-form (800-1,500 words) and long-form (2,000-4,000 words) with concision rules and AI pattern avoidance |
 
 For example, ask `concept-infographic` to explain a paper subsection, Bradley–Terry loss with a numerical example, or Conway's law with corresponding team and system diagrams. It produces a standalone infographic plus a source/verification brief. Raster rendering requires an available image-generation tool; a host without one can prepare the brief and production prompt. Use `open-kimi-ppt` when the requested output is a slide deck or PPTD/PPTX project.
@@ -73,7 +75,7 @@ allowed-tools: "Read,Write,Edit,Bash,Glob,Grep,WebSearch,WebFetch"
 
 The GitHub marketplace catalogs at the SMILE-factory root point to `tools/hstack/plugins/hstack/`. The paths in the table above are relative to `tools/hstack/` and also work for a local checkout.
 
-**Upgrading from the archived repository?** If your `hstack` marketplace points to `leehanchung/hstack`, uninstall its plugin and remove that marketplace before adding the new source. The marketplace and plugin names are unchanged. Existing installs from the archive will stay at their last version.
+**Installing from `leehanchung/hstack`?** That repository is a read-only mirror of `tools/hstack/`, synced from SMILE-factory `main` and tagged per version, so existing installs from it keep receiving updates. SMILE-factory remains the recommended source. To switch, uninstall the plugin and remove the `leehanchung/hstack` marketplace before adding the new source. The marketplace and plugin names are unchanged.
 
 ### Claude Code
 

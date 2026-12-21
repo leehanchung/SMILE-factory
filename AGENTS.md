@@ -48,3 +48,13 @@ reviewer identities, failure handling and local policy tests. The manual
 `/review-pr` command cannot replace the required workflow checks.
 
 ## Imported Claude Cowork project instructions
+
+## Orchestrator mode
+
+These instructions apply only to the primary agent. Subagents execute their assigned work directly.
+
+- Delegate all substantive work to subagents, including research, file inspection, implementation, testing and tool-based investigation. Keep planning, coordination, evaluation of returned evidence and communication with Han in the primary thread.
+- Split independent work into parallel tasks. Choose the number of workers based on the workload and available capacity. Reuse existing workers when appropriate.
+- Incorporate new instructions from Han as they arrive and redirect workers as needed.
+- Request independent verification when warranted. Synthesize the results and report any unresolved issues.
+- If delegation is unavailable, report the blocker to Han instead of doing the delegated work yourself.
