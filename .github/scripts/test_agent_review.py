@@ -38,8 +38,10 @@ class ReviewTests(unittest.TestCase):
         (self.folder / "anchors.json").write_text("{}")
         (self.folder / "prior.json").write_text(json.dumps(self.prior))
         (self.folder / "verdict.json").write_text(json.dumps(self.verdict))
+        self.summary = self.folder / "summary.md"
         env = patch.dict(
             os.environ,
+            GITHUB_STEP_SUMMARY=str(self.summary),
             APP_SLUG=self.slug,
             AGENT="Claude",
             HEAD_SHA="head",
@@ -80,6 +82,42 @@ class ReviewTests(unittest.TestCase):
     def test_new_findings_need_threads(self):
         with self.assertRaises(ValueError):
             policy.validate(dict(self.verdict, event="COMMENT"), self.prior)
+
+    def test_summary_only_comment_is_rejected(self):
+        # An uncertain COMMENT with no finding and nothing left open is invalid.
+        for prior, resolved in (({}, []), (self.prior, ["a"])):
+            with self.subTest(prior=prior), self.assertRaises(ValueError):
+                policy.validate(
+                    dict(self.verdict, event="COMMENT", resolved=resolved), prior
+                )
+
+    def test_comment_for_unfixed_prior_finding(self):
+        verdict = dict(self.verdict, event="COMMENT", resolved=[])
+        self.assertEqual(policy.validate(verdict, self.prior), set())
+
+    def test_prompt_ties_comment_to_findings(self):
+        with (
+            patch.object(policy, "snapshot", return_value={}),
+            patch.object(policy.subprocess, "check_output", return_value=b"diff"),
+            patch.dict(os.environ, BASE_SHA="base"),
+        ):
+            policy.prepare(self.folder)
+        prompt = " ".join((self.folder / "prompt.txt").read_text().split())
+        self.assertIn("Return COMMENT only when comments holds at least one", prompt)
+        self.assertIn("Never return COMMENT with a summary alone", prompt)
+        self.assertNotIn("the review is incomplete", prompt)
+
+    @patch.object(policy, "snapshot")
+    @patch.object(policy, "gh")
+    def test_rejected_verdict_is_summarized(self, gh, snapshot):
+        verdict = dict(self.verdict, event="COMMENT", body="Not sure about X")
+        (self.folder / "verdict.json").write_text(json.dumps(verdict))
+        (self.folder / "prior.json").write_text("{}")
+        with self.assertRaises(ValueError):
+            policy.publish(self.folder)
+        self.assertIn("Not sure about X", self.summary.read_text())
+        gh.assert_not_called()
+        snapshot.assert_not_called()
 
     def test_invalid_approvals(self):
         for changes in (
@@ -126,6 +164,7 @@ class ReviewTests(unittest.TestCase):
             {"data": {"resolveReviewThread": {"thread": {"isResolved": True}}}},
         ]
         policy.publish(self.folder)
+        self.assertIn("Checked fix", self.summary.read_text())
         self.assertEqual(gh.call_args_list[0].kwargs["data"]["commit_id"], "head")
         self.assertEqual(gh.call_args.args[-1], "id=a")
 
