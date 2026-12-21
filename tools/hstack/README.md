@@ -10,6 +10,7 @@ Works as a native plugin on **Claude Code**, **OpenAI Codex**, and **Cursor** wi
 
 | Skill | Description |
 |-------|-------------|
+| [`ambitious`](plugins/hstack/skills/ambitious/SKILL.md) | Deepen a prompt rather than enlarge it: answer what an expert would do, which raw sources, methods and outside checks they would use, then rewrite the ask and plan a subagent fan-out with independent verification |
 | `concept-infographic` | Source-grounded visual explanations of paper mechanisms, mathematics, and conceptual relationships, with adaptive layouts, checked equations, and a bundled illustrated example |
 | `copy-editing` | Professional copy editing, grammar, style guide, AI writing pattern detection, and verbosity diagnosis |
 | `data-ai-tech-strategy` | Tech strategy and engineering principles for Data/AI/ML organizations |

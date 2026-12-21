@@ -1,0 +1,7 @@
+---
+description: Turn a prompt into a deeper, longer-horizon version. Asks what a top professional would do, which raw material and methods they would use, and what outside evidence would show the result is right, then rewrites the prompt and plans an independent subagent fan-out with a verification step.
+globs:
+alwaysApply: false
+---
+
+See `plugins/hstack/skills/ambitious/SKILL.md` for the full skill.
