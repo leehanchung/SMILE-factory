@@ -82,6 +82,7 @@ Slash commands in `plugins/hstack/commands/` are markdown files. The filename be
 - Claude Code and Codex read marketplace catalogs at the SMILE-factory root for GitHub installs. Keep the local catalogs here pointing to the same plugin.
 - For plugin changes, bump the version in all four versioned manifests from the SMILE-factory root with `python3 .github/scripts/hstack_manifests.py stamp tools/hstack <major.minor.patch>`.
 - Run `python3 .github/scripts/hstack_manifests.py check tools/hstack` from the same directory. CI checks both sets of catalogs, versions and skill names.
+- On every push to `main`, the `hstack-mirror` job in `.github/workflows/hstack-validate.yml` copies `tools/hstack/` to the read-only mirror [leehanchung/hstack](https://github.com/leehanchung/hstack) and tags `v<version>` when that tag is new. Don't commit to the mirror directly; the next sync overwrites it.
 
 ## Do Not
 

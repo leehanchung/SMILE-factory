@@ -4,7 +4,7 @@ Personal agent plugin monorepo — one set of skills, three platforms.
 
 Works as a native plugin on **Claude Code**, **OpenAI Codex**, and **Cursor** without any build step. Each platform reads its own manifest and discovers the shared `plugins/hstack/skills/` directory.
 
-> HStack lives in [SMILE-factory](https://github.com/leehanchung/SMILE-factory/tree/main/tools/hstack). Edit skills in [`plugins/hstack/skills/`](plugins/hstack/skills/). The [standalone repository](https://github.com/leehanchung/hstack) is archived at v1.0.2.
+> HStack lives in [SMILE-factory](https://github.com/leehanchung/SMILE-factory/tree/main/tools/hstack). Edit skills in [`plugins/hstack/skills/`](plugins/hstack/skills/). The [standalone repository](https://github.com/leehanchung/hstack) is a read-only mirror, synced from SMILE-factory `main` on every change.
 
 ## Skills
 
@@ -74,7 +74,7 @@ allowed-tools: "Read,Write,Edit,Bash,Glob,Grep,WebSearch,WebFetch"
 
 The GitHub marketplace catalogs at the SMILE-factory root point to `tools/hstack/plugins/hstack/`. The paths in the table above are relative to `tools/hstack/` and also work for a local checkout.
 
-**Upgrading from the archived repository?** If your `hstack` marketplace points to `leehanchung/hstack`, uninstall its plugin and remove that marketplace before adding the new source. The marketplace and plugin names are unchanged. Existing installs from the archive will stay at their last version.
+**Installing from `leehanchung/hstack`?** That repository is a read-only mirror of `tools/hstack/`, synced from SMILE-factory `main` and tagged per version, so existing installs from it keep receiving updates. SMILE-factory remains the recommended source. To switch, uninstall the plugin and remove the `leehanchung/hstack` marketplace before adding the new source. The marketplace and plugin names are unchanged.
 
 ### Claude Code
 

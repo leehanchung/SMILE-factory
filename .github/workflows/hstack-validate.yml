@@ -1,5 +1,21 @@
 name: hstack-validate
 
+# tools/hstack is the source of truth for the hstack agent-skills plugin.
+#
+# - PRs and main: validate the manifests (names/versions agree, skills
+#   well-formed).
+# - main: mirror tools/hstack to github.com/leehanchung/hstack (branch main)
+#   and tag v<version> the first time a version is seen. Versions are bumped
+#   by hand in the monorepo (`hstack_manifests.py stamp`); the mirror does
+#   not stamp them.
+#
+# The sync copies files instead of using `git subtree split`, because main
+# squash-merges and that would break subtree history. The mirror is
+# overwritten on every sync: anything committed to it directly is lost.
+#
+# Requires secret HSTACK_DEPLOY_KEY: the private half of a deploy key with
+# write access on leehanchung/hstack.
+
 on:
   pull_request:
     paths:
@@ -34,3 +50,66 @@ jobs:
           persist-credentials: false
       - name: Validate manifests and skills
         run: python3 .github/scripts/hstack_manifests.py check tools/hstack
+
+  hstack-mirror:
+    needs: hstack-validate
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: hstack-mirror
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: src
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: leehanchung/hstack
+          ref: main
+          path: mirror
+          ssh-key: ${{ secrets.HSTACK_DEPLOY_KEY }}
+
+      - name: Sync tools/hstack -> mirror
+        env:
+          SHA: ${{ github.sha }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          version=$(python3 src/.github/scripts/hstack_manifests.py version src/tools/hstack)
+
+          rsync -a --delete --exclude=.git src/tools/hstack/ mirror/
+          cd mirror
+          if [[ -z "$(git status --porcelain)" ]]; then
+            echo "Mirror already matches tools/hstack (v${version}); nothing to sync."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          subject="${HEAD_MESSAGE%%$'\n'*}"
+          {
+            echo "chore: sync hstack v${version} from SMILE-factory@${SHA:0:12}"
+            if [[ -n "$subject" ]]; then
+              echo
+              echo "$subject"
+            fi
+          } | git commit -q -F -
+
+          refs=(HEAD:main)
+          tag="v${version}"
+          rc=0
+          git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null || rc=$?
+          if [[ $rc -eq 0 ]]; then
+            echo "Tag ${tag} already exists on the mirror; not re-tagging."
+          elif [[ $rc -eq 2 ]]; then
+            git tag "$tag"
+            refs+=("refs/tags/${tag}")
+          else
+            echo "git ls-remote failed (exit $rc)" >&2
+            exit "$rc"
+          fi
+          git push origin "${refs[@]}"
+          echo "Synced hstack v${version} from ${SHA:0:12} (pushed: ${refs[*]})" >> "$GITHUB_STEP_SUMMARY"
