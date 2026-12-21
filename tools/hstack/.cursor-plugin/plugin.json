@@ -2,7 +2,7 @@
   "name": "hstack",
   "displayName": "HStack Skills",
   "description": "Personal agent skills for writing, coaching, and technical strategy.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": {
     "name": "Han Lee",
     "email": "lee.hanchung@gmail.com"

@@ -1,6 +1,6 @@
 {
   "name": "hstack",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Personal agent skills for writing, coaching, and technical strategy. Includes ML paper writing, copy editing, executive coaching, O'Reilly Radar analysis, Manning book authoring, data/AI strategy frameworks, and PPTD/PPTX presentation building.",
   "author": {
     "name": "Han Lee",
