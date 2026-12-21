@@ -17,6 +17,7 @@ Works as a native plugin on **Claude Code**, **OpenAI Codex**, and **Cursor** wi
 | `executive-coaching` | Executive coaching frameworks: GROW model, NVC, active listening, burnout prevention, co-founder dynamics, CTO transition |
 | `manning-tech-book-writing` | Manning Publications style, chapter structure, and writing standards |
 | `ml-paper-writing` | Publication-ready ML/AI research papers for NeurIPS, ICML, ICLR, ACL, AAAI, COLM — full writing process, citation verification, LaTeX, conference checklists |
+| [`muse-video-replica`](plugins/hstack/skills/muse-video-replica/SKILL.md) | Break a reference short video into a measured prompt pack for Meta Muse Video or another generator: ffmpeg specs, per-shot camera cards, continuity checks, tiered prompt templates and targeted rework (adapted from [Jasper1277/muse-video-replica](https://github.com/Jasper1277/muse-video-replica), MIT) |
 | `open-kimi-ppt` | Create, edit, replicate, and export presentations via Moonshot AI's PPTD format — delivers a self-contained `.pptd` project plus a locally exported `.pptx`. Fully offline; needs only Node.js 18+ (vendored from [jinwyp/open-ppt-skill](https://github.com/jinwyp/open-ppt-skill), MIT) |
 | [`setup-agent-code-review`](plugins/hstack/skills/setup-agent-code-review/SKILL.md) | Set up independent GitHub PR reviewers, verify approvals on each commit, and iterate on findings until review is complete |
 | `tech-writing` | Strategic tech blog posts and industry analysis — short-form (800-1,500 words) and long-form (2,000-4,000 words) with concision rules and AI pattern avoidance |
@@ -139,3 +140,12 @@ because the upstream npm package was unpublished; provenance, local modification
 the upstream license are recorded in
 [`plugins/hstack/skills/open-kimi-ppt/ATTRIBUTION.md`](plugins/hstack/skills/open-kimi-ppt/ATTRIBUTION.md).
 Verify a checkout with `plugins/hstack/skills/open-kimi-ppt/tests/selftest.sh`.
+
+The `muse-video-replica` skill is adapted from
+[Jasper1277/muse-video-replica](https://github.com/Jasper1277/muse-video-replica) (MIT,
+pinned at commit `56f8cb21bc690919af6774cf47a36c48c80cf92c`). The upstream license and local
+modifications are recorded in
+[`plugins/hstack/skills/muse-video-replica/LICENSE`](plugins/hstack/skills/muse-video-replica/LICENSE) and
+[`ATTRIBUTION.md`](plugins/hstack/skills/muse-video-replica/ATTRIBUTION.md), which also credits
+[a separate X post by @Call_sLy31](https://x.com/Call_sLy31/status/2134597610761805880) as the idea source for the camera
+reference (summarised in original wording; not part of the MIT upstream).
