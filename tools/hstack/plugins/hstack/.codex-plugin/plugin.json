@@ -1,6 +1,6 @@
 {
   "name": "hstack",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "description": "Personal writing, coaching, presentation, and technical strategy skills.",
   "author": {
     "name": "Han Lee",
@@ -19,13 +19,14 @@
     "executive-coaching",
     "book-writing",
     "presentations",
-    "pptx"
+    "pptx",
+    "video-prompting"
   ],
   "skills": "./skills/",
   "interface": {
     "displayName": "HStack Skills",
     "shortDescription": "Writing, coaching, and technical strategy skills",
-    "longDescription": "A curated collection of skills for ML paper writing, copy editing, executive coaching, Manning book authoring, tech analysis, Data/AI strategy, and presentation building.",
+    "longDescription": "A curated collection of skills for ML paper writing, copy editing, executive coaching, Manning book authoring, tech analysis, Data/AI strategy, presentation building, and reference-video replication prompts.",
     "developerName": "Han Lee",
     "category": "Productivity",
     "capabilities": [
