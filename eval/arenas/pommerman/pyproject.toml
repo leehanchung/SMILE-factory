@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pommerman-bench"
+version = "0.1.0"
+description = "Faithful gym-free Pommerman engine, configurable seats, rating ladder, and BenchFlow tasks."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "pyyaml>=6.0",
+    "websockets>=12.0",
+]
+
+[project.optional-dependencies]
+pettingzoo = [
+    "pettingzoo>=1.24",
+    "gymnasium>=0.29",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "pettingzoo>=1.24",
+    "gymnasium>=0.29",
+]
+
+[project.scripts]
+pommerman-run = "pommerman_bench.run:main"
+pommerman-ladder = "pommerman_bench.ladder:main"
+pommerman-server = "pommerman_bench.server:main"
+pommerman-try = "pommerman_bench.cli_try:main"
+pommerman-play = "pommerman_bench.cli_play:main"
+pommerman-referee = "pommerman_bench.environment.referee:main"
+pommerman-verify = "pommerman_bench.environment.verifier:main"
+pommerman-arena = "pommerman_bench.environment.arena:main"
+pommerman-replay = "pommerman_bench.replay:main"
+pommerman-web = "pommerman_bench.web_game:main"
+pommerman-tournament = "pommerman_bench.tournament:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pommerman_bench"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
