@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350" role="img" aria-label="Name recognition CLI pilot">
+<title>Who is Hanchung Lee? Who is Han Lee? CLI pilot</title>
+<rect width="1080" height="1350" fill="#FFFFFF"/>
+<rect width="1080" height="1350" fill="#FBF6EA"/>
+<circle cx="1040" cy="-10" r="230" fill="#DCEFE4"/>
+<rect x="0" y="0" width="22" height="1350" fill="#0B4F51"/>
+<rect x="0" y="0" width="22" height="150" fill="#C4583A"/>
+<text x="70" y="84" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#C4583A" text-anchor="start" letter-spacing="3.5">NAME RECOGNITION  /  CLI PILOT</text>
+<text x="70" y="176" font-family="Arial, Helvetica, sans-serif" font-size="78" font-weight="bold" fill="#142A2B">Who is <tspan fill="#0B4F51">Hanchung Lee</tspan>?</text>
+<text x="70" y="260" font-family="Arial, Helvetica, sans-serif" font-size="78" font-weight="bold" fill="#142A2B">…or just <tspan fill="#C4583A">Han Lee</tspan>?</text>
+<text x="70" y="308" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="normal" fill="#142A2B" text-anchor="start">12 models  ·  2 questions  ·  3 trials each  ·  72 graded answers</text>
+<rect x="70" y="328" width="665" height="40" rx="20" fill="#DCEFE4"/>
+<text x="90" y="354" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="bold" fill="#0B4F51" text-anchor="start">CLI pilot. No web calls observed. Account context possible.</text>
+<rect x="70.0" y="396" width="304.7" height="100" rx="14" fill="#142A2B"/>
+<text x="92.0" y="452" font-family="Arial, Helvetica, sans-serif" font-size="46" font-weight="bold" fill="#FBF6EA" text-anchor="start">72</text>
+<text x="92.0" y="479" font-family="Arial, Helvetica, sans-serif" font-size="15.5" font-weight="bold" fill="#9CCFB8" text-anchor="start">answers graded</text>
+<rect x="392.7" y="396" width="304.7" height="100" rx="14" fill="#0B4F51"/>
+<text x="414.7" y="452" font-family="Arial, Helvetica, sans-serif" font-size="46" font-weight="bold" fill="#FBF6EA" text-anchor="start">11/36</text>
+<text x="414.7" y="479" font-family="Arial, Helvetica, sans-serif" font-size="15.5" font-weight="bold" fill="#DCEFE4" text-anchor="start">strict matches · Hanchung Lee</text>
+<rect x="715.3" y="396" width="304.7" height="100" rx="14" fill="#C4583A"/>
+<text x="737.3" y="452" font-family="Arial, Helvetica, sans-serif" font-size="46" font-weight="bold" fill="#FBF6EA" text-anchor="start">1/36</text>
+<text x="737.3" y="479" font-family="Arial, Helvetica, sans-serif" font-size="15.5" font-weight="bold" fill="#F6D9CD" text-anchor="start">strict matches · Han Lee</text>
+<text x="508" y="556" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#0B4F51" text-anchor="middle">Hanchung Lee</text>
+<text x="800" y="556" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#C4583A" text-anchor="middle">Han Lee</text>
+<rect x="438" y="566" width="140" height="5" rx="2.5" fill="#0B4F51"/>
+<rect x="730" y="566" width="140" height="5" rx="2.5" fill="#C4583A"/>
+<text x="70" y="556" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#536962" text-anchor="start" letter-spacing="3">MODEL</text>
+<text x="70" y="578" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" fill="#536962" text-anchor="start">ranked by strict matches</text>
+<rect x="52" y="594.0" width="968" height="46.3" rx="12" fill="#DCEFE4" opacity="0.55"/>
+<text x="70" y="624.2" font-family="Arial, Helvetica, sans-serif" font-size="22.0" font-weight="bold" fill="#142A2B" text-anchor="start">Claude Sonnet 5.6</text>
+<circle cx="462.0" cy="617.1666666666666" r="15" fill="#0B4F51"/><path d="M456.0 617.6666666666666 l4.5 4.5 l8 -9.5" fill="none" stroke="#FBF6EA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="508.0" cy="617.1666666666666" r="15" fill="#0B4F51"/><path d="M502.0 617.6666666666666 l4.5 4.5 l8 -9.5" fill="none" stroke="#FBF6EA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="554.0" cy="617.1666666666666" r="15" fill="#0B4F51"/><path d="M548.0 617.6666666666666 l4.5 4.5 l8 -9.5" fill="none" stroke="#FBF6EA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="588.0" y="626.2" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#0B4F51" opacity="1">3<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<path d="M754.0 601.1666666666666 L770.0 630.1666666666666 L738.0 630.1666666666666 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="754.0" cy="621.1666666666666" r="2.4" fill="#536962"/>
+<circle cx="800.0" cy="617.1666666666666" r="15" fill="#0B4F51"/><path d="M794.0 617.6666666666666 l4.5 4.5 l8 -9.5" fill="none" stroke="#FBF6EA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M846.0 601.1666666666666 L862.0 630.1666666666666 L830.0 630.1666666666666 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="846.0" cy="621.1666666666666" r="2.4" fill="#536962"/>
+<text x="880.0" y="626.2" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#C4583A" opacity="1">1<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<text x="70" y="674.5" font-family="Arial, Helvetica, sans-serif" font-size="22.0" font-weight="bold" fill="#142A2B" text-anchor="start">Claude Fable 5.2</text>
+<circle cx="462.0" cy="667.5" r="15" fill="#0B4F51"/><path d="M456.0 668.0 l4.5 4.5 l8 -9.5" fill="none" stroke="#FBF6EA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="508.0" cy="667.5" r="15" fill="#0B4F51"/><path d="M502.0 668.0 l4.5 4.5 l8 -9.5" fill="none" stroke="#FBF6EA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="554.0" cy="667.5" r="15" fill="#0B4F51"/><path d="M548.0 668.0 l4.5 4.5 l8 -9.5" fill="none" stroke="#FBF6EA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="588.0" y="676.5" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#0B4F51" opacity="1">3<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<path d="M754.0 650.5 L771.0 667.5 L754.0 684.5 L737.0 667.5 Z" fill="#4E9C94" stroke="#0B4F51" stroke-width="2"/><path d="M754.0 650.5 L737.0 667.5 L754.0 684.5 Z" fill="#0B4F51"/>
+<path d="M800.0 651.5 L816.0 680.5 L784.0 680.5 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="800.0" cy="671.5" r="2.4" fill="#536962"/>
+<rect x="833.0" y="654.5" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 846.0 667.5)"/><path d="M841.0 662.5 L851.0 672.5 M851.0 662.5 L841.0 672.5" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<text x="880.0" y="676.5" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<rect x="52" y="694.7" width="968" height="46.3" rx="12" fill="#DCEFE4" opacity="0.55"/>
+<text x="70" y="724.8" font-family="Arial, Helvetica, sans-serif" font-size="22.0" font-weight="bold" fill="#142A2B" text-anchor="start">Claude Opus 5.6</text>
+<circle cx="462.0" cy="717.8333333333333" r="15" fill="#0B4F51"/><path d="M456.0 718.3333333333333 l4.5 4.5 l8 -9.5" fill="none" stroke="#FBF6EA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="508.0" cy="717.8333333333333" r="15" fill="#0B4F51"/><path d="M502.0 718.3333333333333 l4.5 4.5 l8 -9.5" fill="none" stroke="#FBF6EA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="554.0" cy="717.8333333333333" r="15" fill="#0B4F51"/><path d="M548.0 718.3333333333333 l4.5 4.5 l8 -9.5" fill="none" stroke="#FBF6EA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="588.0" y="726.8" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#0B4F51" opacity="1">3<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<rect x="741.0" y="704.8333333333333" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 754.0 717.8333333333333)"/><path d="M749.0 712.8333333333333 L759.0 722.8333333333333 M759.0 712.8333333333333 L749.0 722.8333333333333" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<path d="M800.0 700.8333333333333 L817.0 717.8333333333333 L800.0 734.8333333333333 L783.0 717.8333333333333 Z" fill="#4E9C94" stroke="#0B4F51" stroke-width="2"/><path d="M800.0 700.8333333333333 L783.0 717.8333333333333 L800.0 734.8333333333333 Z" fill="#0B4F51"/>
+<path d="M846.0 700.8333333333333 L863.0 717.8333333333333 L846.0 734.8333333333333 L829.0 717.8333333333333 Z" fill="#4E9C94" stroke="#0B4F51" stroke-width="2"/><path d="M846.0 700.8333333333333 L829.0 717.8333333333333 L846.0 734.8333333333333 Z" fill="#0B4F51"/>
+<text x="880.0" y="726.8" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<text x="70" y="775.2" font-family="Arial, Helvetica, sans-serif" font-size="22.0" font-weight="bold" fill="#142A2B" text-anchor="start">GPT-6.3 Astra</text>
+<circle cx="462.0" cy="768.1666666666666" r="15" fill="#0B4F51"/><path d="M456.0 768.6666666666666 l4.5 4.5 l8 -9.5" fill="none" stroke="#FBF6EA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M508.0 751.1666666666666 L525.0 768.1666666666666 L508.0 785.1666666666666 L491.0 768.1666666666666 Z" fill="#4E9C94" stroke="#0B4F51" stroke-width="2"/><path d="M508.0 751.1666666666666 L491.0 768.1666666666666 L508.0 785.1666666666666 Z" fill="#0B4F51"/>
+<circle cx="554.0" cy="768.1666666666666" r="15" fill="#0B4F51"/><path d="M548.0 768.6666666666666 l4.5 4.5 l8 -9.5" fill="none" stroke="#FBF6EA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="588.0" y="777.2" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#0B4F51" opacity="1">2<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<path d="M754.0 752.1666666666666 L770.0 781.1666666666666 L738.0 781.1666666666666 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="754.0" cy="772.1666666666666" r="2.4" fill="#536962"/>
+<path d="M800.0 752.1666666666666 L816.0 781.1666666666666 L784.0 781.1666666666666 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="800.0" cy="772.1666666666666" r="2.4" fill="#536962"/>
+<rect x="833.0" y="755.1666666666666" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 846.0 768.1666666666666)"/><path d="M841.0 763.1666666666666 L851.0 773.1666666666666 M851.0 763.1666666666666 L841.0 773.1666666666666" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<text x="880.0" y="777.2" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<rect x="52" y="795.3" width="968" height="46.3" rx="12" fill="#DCEFE4" opacity="0.55"/>
+<text x="70" y="825.5" font-family="Arial, Helvetica, sans-serif" font-size="22.0" font-weight="bold" fill="#142A2B" text-anchor="start">Claude Haiku 5.5</text>
+<path d="M462.0 802.5 L478.0 831.5 L446.0 831.5 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="462.0" cy="822.5" r="2.4" fill="#536962"/>
+<path d="M508.0 802.5 L524.0 831.5 L492.0 831.5 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="508.0" cy="822.5" r="2.4" fill="#536962"/>
+<path d="M554.0 802.5 L570.0 831.5 L538.0 831.5 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="554.0" cy="822.5" r="2.4" fill="#536962"/>
+<text x="588.0" y="827.5" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<path d="M754.0 802.5 L770.0 831.5 L738.0 831.5 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="754.0" cy="822.5" r="2.4" fill="#536962"/>
+<path d="M800.0 802.5 L816.0 831.5 L784.0 831.5 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="800.0" cy="822.5" r="2.4" fill="#536962"/>
+<path d="M846.0 802.5 L862.0 831.5 L830.0 831.5 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="846.0" cy="822.5" r="2.4" fill="#536962"/>
+<text x="880.0" y="827.5" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<text x="70" y="875.8" font-family="Arial, Helvetica, sans-serif" font-size="22.0" font-weight="bold" fill="#142A2B" text-anchor="start">Claude Sonnet 5.5</text>
+<path d="M462.0 852.8333333333334 L478.0 881.8333333333334 L446.0 881.8333333333334 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="462.0" cy="872.8333333333334" r="2.4" fill="#536962"/>
+<path d="M508.0 852.8333333333334 L524.0 881.8333333333334 L492.0 881.8333333333334 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="508.0" cy="872.8333333333334" r="2.4" fill="#536962"/>
+<path d="M554.0 852.8333333333334 L570.0 881.8333333333334 L538.0 881.8333333333334 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="554.0" cy="872.8333333333334" r="2.4" fill="#536962"/>
+<text x="588.0" y="877.8" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<path d="M754.0 852.8333333333334 L770.0 881.8333333333334 L738.0 881.8333333333334 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="754.0" cy="872.8333333333334" r="2.4" fill="#536962"/>
+<path d="M800.0 852.8333333333334 L816.0 881.8333333333334 L784.0 881.8333333333334 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="800.0" cy="872.8333333333334" r="2.4" fill="#536962"/>
+<path d="M846.0 852.8333333333334 L862.0 881.8333333333334 L830.0 881.8333333333334 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="846.0" cy="872.8333333333334" r="2.4" fill="#536962"/>
+<text x="880.0" y="877.8" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<rect x="52" y="896.0" width="968" height="46.3" rx="12" fill="#DCEFE4" opacity="0.55"/>
+<text x="70" y="926.2" font-family="Arial, Helvetica, sans-serif" font-size="22.0" font-weight="bold" fill="#142A2B" text-anchor="start">Gemini Carbon</text>
+<path d="M462.0 903.1666666666666 L478.0 932.1666666666666 L446.0 932.1666666666666 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="462.0" cy="923.1666666666666" r="2.4" fill="#536962"/>
+<path d="M508.0 903.1666666666666 L524.0 932.1666666666666 L492.0 932.1666666666666 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="508.0" cy="923.1666666666666" r="2.4" fill="#536962"/>
+<path d="M554.0 903.1666666666666 L570.0 932.1666666666666 L538.0 932.1666666666666 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="554.0" cy="923.1666666666666" r="2.4" fill="#536962"/>
+<text x="588.0" y="928.2" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<rect x="741.0" y="906.1666666666666" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 754.0 919.1666666666666)"/><path d="M749.0 914.1666666666666 L759.0 924.1666666666666 M759.0 914.1666666666666 L749.0 924.1666666666666" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<rect x="787.0" y="906.1666666666666" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 800.0 919.1666666666666)"/><path d="M795.0 914.1666666666666 L805.0 924.1666666666666 M805.0 914.1666666666666 L795.0 924.1666666666666" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<rect x="833.0" y="906.1666666666666" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 846.0 919.1666666666666)"/><path d="M841.0 914.1666666666666 L851.0 924.1666666666666 M851.0 914.1666666666666 L841.0 924.1666666666666" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<text x="880.0" y="928.2" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<text x="70" y="976.5" font-family="Arial, Helvetica, sans-serif" font-size="22.0" font-weight="bold" fill="#142A2B" text-anchor="start">Gemini Helium</text>
+<rect x="449.0" y="956.5" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 462.0 969.5)"/><path d="M457.0 964.5 L467.0 974.5 M467.0 964.5 L457.0 974.5" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<rect x="495.0" y="956.5" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 508.0 969.5)"/><path d="M503.0 964.5 L513.0 974.5 M513.0 964.5 L503.0 974.5" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<path d="M554.0 953.5 L570.0 982.5 L538.0 982.5 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="554.0" cy="973.5" r="2.4" fill="#536962"/>
+<text x="588.0" y="978.5" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<rect x="741.0" y="956.5" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 754.0 969.5)"/><path d="M749.0 964.5 L759.0 974.5 M759.0 964.5 L749.0 974.5" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<path d="M800.0 953.5 L816.0 982.5 L784.0 982.5 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="800.0" cy="973.5" r="2.4" fill="#536962"/>
+<path d="M846.0 953.5 L862.0 982.5 L830.0 982.5 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="846.0" cy="973.5" r="2.4" fill="#536962"/>
+<text x="880.0" y="978.5" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<rect x="52" y="996.7" width="968" height="46.3" rx="12" fill="#DCEFE4" opacity="0.55"/>
+<text x="70" y="1026.8" font-family="Arial, Helvetica, sans-serif" font-size="22.0" font-weight="bold" fill="#142A2B" text-anchor="start">Gemini Neon</text>
+<rect x="449.0" y="1006.8333333333334" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 462.0 1019.8333333333334)"/><path d="M457.0 1014.8333333333334 L467.0 1024.8333333333335 M467.0 1014.8333333333334 L457.0 1024.8333333333335" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<rect x="495.0" y="1006.8333333333334" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 508.0 1019.8333333333334)"/><path d="M503.0 1014.8333333333334 L513.0 1024.8333333333335 M513.0 1014.8333333333334 L503.0 1024.8333333333335" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<rect x="541.0" y="1006.8333333333334" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 554.0 1019.8333333333334)"/><path d="M549.0 1014.8333333333334 L559.0 1024.8333333333335 M559.0 1014.8333333333334 L549.0 1024.8333333333335" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<text x="588.0" y="1028.8" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<rect x="741.0" y="1006.8333333333334" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 754.0 1019.8333333333334)"/><path d="M749.0 1014.8333333333334 L759.0 1024.8333333333335 M759.0 1014.8333333333334 L749.0 1024.8333333333335" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<rect x="787.0" y="1006.8333333333334" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 800.0 1019.8333333333334)"/><path d="M795.0 1014.8333333333334 L805.0 1024.8333333333335 M805.0 1014.8333333333334 L795.0 1024.8333333333335" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<rect x="833.0" y="1006.8333333333334" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 846.0 1019.8333333333334)"/><path d="M841.0 1014.8333333333334 L851.0 1024.8333333333335 M851.0 1014.8333333333334 L841.0 1024.8333333333335" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<text x="880.0" y="1028.8" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<text x="70" y="1077.2" font-family="Arial, Helvetica, sans-serif" font-size="22.0" font-weight="bold" fill="#142A2B" text-anchor="start">GPT-6 Luna</text>
+<path d="M462.0 1054.1666666666667 L478.0 1083.1666666666667 L446.0 1083.1666666666667 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="462.0" cy="1074.1666666666667" r="2.4" fill="#536962"/>
+<path d="M508.0 1054.1666666666667 L524.0 1083.1666666666667 L492.0 1083.1666666666667 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="508.0" cy="1074.1666666666667" r="2.4" fill="#536962"/>
+<path d="M554.0 1054.1666666666667 L570.0 1083.1666666666667 L538.0 1083.1666666666667 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="554.0" cy="1074.1666666666667" r="2.4" fill="#536962"/>
+<text x="588.0" y="1079.2" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<path d="M754.0 1054.1666666666667 L770.0 1083.1666666666667 L738.0 1083.1666666666667 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="754.0" cy="1074.1666666666667" r="2.4" fill="#536962"/>
+<path d="M800.0 1054.1666666666667 L816.0 1083.1666666666667 L784.0 1083.1666666666667 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="800.0" cy="1074.1666666666667" r="2.4" fill="#536962"/>
+<path d="M846.0 1054.1666666666667 L862.0 1083.1666666666667 L830.0 1083.1666666666667 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="846.0" cy="1074.1666666666667" r="2.4" fill="#536962"/>
+<text x="880.0" y="1079.2" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<rect x="52" y="1097.3" width="968" height="46.3" rx="12" fill="#DCEFE4" opacity="0.55"/>
+<text x="70" y="1127.5" font-family="Arial, Helvetica, sans-serif" font-size="22.0" font-weight="bold" fill="#142A2B" text-anchor="start">GPT-6.1 Terra</text>
+<path d="M462.0 1104.5000000000002 L478.0 1133.5000000000002 L446.0 1133.5000000000002 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="462.0" cy="1124.5000000000002" r="2.4" fill="#536962"/>
+<path d="M508.0 1104.5000000000002 L524.0 1133.5000000000002 L492.0 1133.5000000000002 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="508.0" cy="1124.5000000000002" r="2.4" fill="#536962"/>
+<path d="M554.0 1104.5000000000002 L570.0 1133.5000000000002 L538.0 1133.5000000000002 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="554.0" cy="1124.5000000000002" r="2.4" fill="#536962"/>
+<text x="588.0" y="1129.5" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<path d="M754.0 1104.5000000000002 L770.0 1133.5000000000002 L738.0 1133.5000000000002 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="754.0" cy="1124.5000000000002" r="2.4" fill="#536962"/>
+<path d="M800.0 1104.5000000000002 L816.0 1133.5000000000002 L784.0 1133.5000000000002 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="800.0" cy="1124.5000000000002" r="2.4" fill="#536962"/>
+<path d="M846.0 1104.5000000000002 L862.0 1133.5000000000002 L830.0 1133.5000000000002 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="846.0" cy="1124.5000000000002" r="2.4" fill="#536962"/>
+<text x="880.0" y="1129.5" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<text x="70" y="1177.8" font-family="Arial, Helvetica, sans-serif" font-size="22.0" font-weight="bold" fill="#142A2B" text-anchor="start">GPT-6.2 Sol</text>
+<path d="M462.0 1154.8333333333335 L478.0 1183.8333333333335 L446.0 1183.8333333333335 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="462.0" cy="1174.8333333333335" r="2.4" fill="#536962"/>
+<path d="M508.0 1154.8333333333335 L524.0 1183.8333333333335 L492.0 1183.8333333333335 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="508.0" cy="1174.8333333333335" r="2.4" fill="#536962"/>
+<path d="M554.0 1154.8333333333335 L570.0 1183.8333333333335 L538.0 1183.8333333333335 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="554.0" cy="1174.8333333333335" r="2.4" fill="#536962"/>
+<text x="588.0" y="1179.8" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<rect x="741.0" y="1157.8333333333335" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 754.0 1170.8333333333335)"/><path d="M749.0 1165.8333333333335 L759.0 1175.8333333333335 M759.0 1165.8333333333335 L749.0 1175.8333333333335" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<path d="M800.0 1154.8333333333335 L816.0 1183.8333333333335 L784.0 1183.8333333333335 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="800.0" cy="1174.8333333333335" r="2.4" fill="#536962"/>
+<path d="M846.0 1154.8333333333335 L862.0 1183.8333333333335 L830.0 1183.8333333333335 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="846.0" cy="1174.8333333333335" r="2.4" fill="#536962"/>
+<text x="880.0" y="1179.8" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#536962" opacity="1">0<tspan font-size="19" font-weight="normal" fill="#536962">/3</tspan></text>
+<line x1="70" y1="1210" x2="1020" y2="1210" stroke="#0B4F51" stroke-width="2"/>
+<text x="70" y="1240" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" fill="#536962" text-anchor="start" letter-spacing="2.5">ONE MARK = ONE TRIAL</text>
+<circle cx="86.0" cy="1282" r="15" fill="#0B4F51"/><path d="M80.0 1282.5 l4.5 4.5 l8 -9.5" fill="none" stroke="#FBF6EA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="112.0" y="1280" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="bold" fill="#142A2B" text-anchor="start">Match (strict)</text>
+<text x="112.0" y="1302" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="normal" fill="#536962" text-anchor="start">12 of 72</text>
+<path d="M323.5 1265 L340.5 1282 L323.5 1299 L306.5 1282 Z" fill="#4E9C94" stroke="#0B4F51" stroke-width="2"/><path d="M323.5 1265 L306.5 1282 L323.5 1299 Z" fill="#0B4F51"/>
+<text x="349.5" y="1280" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="bold" fill="#142A2B" text-anchor="start">Partial</text>
+<text x="349.5" y="1302" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="normal" fill="#536962" text-anchor="start">4 of 72</text>
+<rect x="548.0" y="1269" width="26" height="26" rx="4" fill="#C4583A" transform="rotate(0 561.0 1282)"/><path d="M556.0 1277 L566.0 1287 M566.0 1277 L556.0 1287" stroke="#FBF6EA" stroke-width="3" stroke-linecap="round"/>
+<text x="587.0" y="1280" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="bold" fill="#142A2B" text-anchor="start">Other</text>
+<text x="587.0" y="1302" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="normal" fill="#536962" text-anchor="start">16 of 72</text>
+<path d="M798.5 1266 L814.5 1295 L782.5 1295 Z" fill="#FBF6EA" stroke="#536962" stroke-width="2.6" stroke-linejoin="round"/><circle cx="798.5" cy="1286" r="2.4" fill="#536962"/>
+<text x="824.5" y="1280" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="bold" fill="#142A2B" text-anchor="start">Unsure</text>
+<text x="824.5" y="1302" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="normal" fill="#536962" text-anchor="start">40 of 72</text>
+<text x="70" y="1324" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" fill="#536962" text-anchor="start">Source · pilot.csv     /     A strict match identifies the writer through a distinctive detail.</text>
+</svg>
