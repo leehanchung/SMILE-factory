@@ -23,7 +23,7 @@ Account context, serving defaults and correlated samples limit interpretation. T
 
 ## Direct API replication protocol
 
-**Pending credentials.** No direct API responses are included in the graphic. Treat this as a separate experiment. It removes the CLI instruction prefix and uses only the two literal questions. Use one independent request per trial and no tools, search grounding, conversation history or profile. Run ten trials per name per model. Each model receives the same seeded order and a requested 1,024-token output ceiling. Provider sampling defaults and reasoning token accounting can differ. Verify accessible model IDs with each provider before running. Never silently substitute a model for a CLI label.
+**Protocol only.** The direct API replication was intentionally left unrun. No direct API responses are included in the graphic. Treat this as a separate experiment. It removes the CLI instruction prefix and uses only the two literal questions. Use one independent request per trial and no tools, search grounding, conversation history or profile. Run ten trials per name per model. Each model receives the same seeded order and a requested 1,024-token output ceiling. Provider sampling defaults and reasoning token accounting can differ. Verify accessible model IDs with each provider before running. Never silently substitute a model for a CLI label.
 
 From this directory using Python 3.11 or later, preview the plan without credentials or spending money.
 
