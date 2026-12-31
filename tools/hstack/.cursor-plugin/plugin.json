@@ -19,7 +19,8 @@
     "book-writing",
     "presentations",
     "pptx",
-    "video-prompting"
+    "video-prompting",
+    "agent-map"
   ],
   "skills": "./plugins/hstack/skills/",
   "rules": "./rules/",

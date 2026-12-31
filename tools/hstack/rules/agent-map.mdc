@@ -1,0 +1,7 @@
+---
+description: Build a local, METR-style circular agent orchestration map (agent coworking infographic) from Codex, Claude Code, and Antigravity session logs, outputting index.html, map.svg, and audit.json from verified parent links only. For general concept explainers use concept-infographic; for slide decks use open-kimi-ppt.
+globs:
+alwaysApply: false
+---
+
+See `plugins/hstack/skills/agent-map/SKILL.md` for the full skill.
