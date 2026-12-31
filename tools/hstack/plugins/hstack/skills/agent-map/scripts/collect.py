@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Collect anonymized agent-map input from local Codex, Claude Code and Antigravity traces."""
-import argparse, json, re, sqlite3, sys
+import argparse, json, re, shutil, sqlite3, sys, tempfile
 from urllib.parse import quote
 from collections import Counter
 from pathlib import Path
@@ -58,6 +58,38 @@ def read_rows(path):
     return rows
 
 
+# Client-injected user-role wrappers that are not actual task prompts.
+INJECTED_PREFIXES = (
+    "# AGENTS.md instructions",
+    "<environment_context>",
+    "<permissions instructions>",
+    "<turn_aborted>",
+    "<subagent_notification>",
+    "<guardian_",
+    "<image>",
+    "<system-reminder>",
+    "<local-command-",
+    "<command-",
+    "<task-notification>",
+    "<ide_opened_file>",
+    "<ide_selection>",
+    "<user_instructions>",
+    "<INSTRUCTIONS>",
+    "<system_instruction",
+    "<developer_instructions>",
+    "<bash-input>",
+    "<bash-stdout>",
+    "<bash-stderr>",
+    "<ADDITIONAL_METADATA>",
+    "This session is being continued from a previous conversation",
+)
+
+
+def is_injected(text):
+    stripped = text.lstrip()
+    return not stripped or stripped.startswith(INJECTED_PREFIXES)
+
+
 def as_dict(x):
     return x if isinstance(x, dict) else {}
 
@@ -77,7 +109,8 @@ def classify(task_text, role):
 
 class Collector:
     def __init__(self):
-        self.raw = {}      # (service, rid) -> dict(parent, text, role, native)
+        # Maps (service, rid) to dict(parent, text, role, native).
+        self.raw = {}
         self.talk = Counter()
         self.skipped = Counter()
         self.missing = Counter()
@@ -139,8 +172,15 @@ class Collector:
                 if not text and p.get("type") == "message" and p.get("role") == "user":
                     cont = p.get("content")
                     if isinstance(cont, list):
-                        text = " ".join(c.get("text", "") for c in cont
-                                        if isinstance(c, dict) and isinstance(c.get("text"), str))
+                        parts = [
+                            c.get("text", "") for c in cont
+                            if isinstance(c, dict)
+                            and isinstance(c.get("text"), str)
+                            and not is_injected(c.get("text"))
+                        ]
+                        candidate = " ".join(parts).strip()
+                        if candidate:
+                            text = candidate
                 if p.get("type") == "function_call" and p.get("name") == "send_message":
                     cid = p.get("call_id")
                     calls.append((cid if isinstance(cid, str) and cid else f"i{idx}", p.get("arguments")))
@@ -154,7 +194,8 @@ class Collector:
         known_path = {str(f): sid for sid, f, _ in sessions}
         names = Counter(f.name for _, f, _ in sessions)
         known_name = {f.name: sid for sid, f, _ in sessions if names[f.name] == 1}
-        seen_calls = set()   # duplicate/resumed logs of one session must not double count
+        # Duplicate or resumed logs of one session must not double-count calls.
+        seen_calls = set()
         for sid, _, calls in sessions:
             for cid, a in calls:
                 if (sid, cid) in seen_calls:
@@ -181,7 +222,8 @@ class Collector:
                 elif pd == sid:
                     rel = "down"
                 elif ps and ps == pd:
-                    rel = "peer"       # genuine siblings only
+                    # Only genuine siblings count as peer messages.
+                    rel = "peer"
                 else:
                     self.unmatched["codex_send_message_not_sibling"] += 1
                     continue
@@ -213,7 +255,7 @@ class Collector:
                         continue
                     if c.get("type") == "text" and msg.get("role") == "user" and not first:
                         t = c.get("text", "")
-                        if isinstance(t, str):
+                        if isinstance(t, str) and not is_injected(t):
                             first = t
                     elif c.get("type") == "tool_use" and c.get("name") in ("Agent", "Task"):
                         tid = c.get("id")
@@ -233,7 +275,8 @@ class Collector:
                             aid = m.group(1) if m else None
                         if aid:
                             results[tid] = aid
-            for tid, (desc, role) in uses.items():   # order-independent: result may precede use
+            # Order-independent matching because tool_result may precede tool_use.
+            for tid, (desc, role) in uses.items():
                 if tid in results:
                     self._claude_assign[(sid, results[tid])] = (desc, role)
                 else:
@@ -255,24 +298,49 @@ class Collector:
                 self.unmatched["claude_subagent_without_assignment"] += 1
             self.add("Claude Code", sid, parent, desc or first, role, native=True)
 
+    def _read_antigravity_db(self, path, immutable):
+        if immutable:
+            uri = f"file:{quote(str(path.resolve()))}?mode=ro&immutable=1"
+            con = sqlite3.connect(uri, uri=True)
+        else:
+            con = sqlite3.connect(str(path))
+        try:
+            rows = con.execute(
+                "SELECT conversation_id, parent_conversation_id, agent_name, title, preview "
+                "FROM conversation_summaries"
+            ).fetchall()
+            try:
+                links = con.execute(
+                    "SELECT conversation_id, parent_id FROM conversation_parents"
+                ).fetchall()
+            except sqlite3.Error:
+                links = []
+                self.missing["antigravity_conversation_parents"] += 1
+            return rows, links
+        finally:
+            con.close()
+
     # ---- Antigravity
     def antigravity(self, db):
         p = Path(db)
         if not p.is_file():
             self.missing["antigravity_source"] += 1
             return
+        wal = Path(f"{p}-wal")
         try:
-            # immutable: strictly read-only, never creates -wal/-shm/-journal beside the source.
-            con = sqlite3.connect(f"file:{quote(str(p.resolve()))}?mode=ro&immutable=1", uri=True)
-            rows = con.execute("SELECT conversation_id, parent_conversation_id, agent_name, title, preview "
-                               "FROM conversation_summaries").fetchall()
-            try:
-                links = con.execute("SELECT conversation_id, parent_id FROM conversation_parents").fetchall()
-            except sqlite3.Error:
-                links = []
-                self.missing["antigravity_conversation_parents"] += 1
-            con.close()
-        except sqlite3.Error:
+            has_wal = wal.is_file() and wal.stat().st_size > 0
+            if has_wal:
+                # Copy the DB and WAL to a temp directory so committed WAL rows are read
+                # without modifying the source DB or creating sidecars beside it.
+                with tempfile.TemporaryDirectory() as tmp:
+                    dst = Path(tmp) / p.name
+                    shutil.copyfile(p, dst)
+                    shutil.copyfile(wal, Path(f"{dst}-wal"))
+                    rows, links = self._read_antigravity_db(dst, immutable=False)
+            else:
+                # immutable: strictly read-only, never creates -wal/-shm/-journal beside the source.
+                rows, links = self._read_antigravity_db(p, immutable=True)
+        except (sqlite3.Error, OSError):
             self.skipped["antigravity_unreadable"] += 1
             return
         par = {}

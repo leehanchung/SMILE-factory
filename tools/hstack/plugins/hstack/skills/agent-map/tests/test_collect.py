@@ -31,7 +31,8 @@ class T(unittest.TestCase):
                    "input": {"description": "investigate the cache", "subagent_type": "explorer"}}]}}
             res = {"message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "x"}]},
                    "toolUseResult": {"agentId": "abc"}}
-            jl(d / "cl" / "proj" / "S1.jsonl", [res, use])  # result first
+            # Put tool_result before tool_use to verify order-independent matching.
+            jl(d / "cl" / "proj" / "S1.jsonl", [res, use])
             jl(d / "cl" / "proj" / "S1" / "subagents" / "agent-abc.jsonl", [])
             db = d / "ag.db"
             con = sqlite3.connect(db)
@@ -49,12 +50,14 @@ class T(unittest.TestCase):
             o = json.loads(out.read_text())
             by = {(n["service"], n["task"], n["basis"]): n for n in o["nodes"]}
             self.assertEqual(len(o["nodes"]), 6)
-            self.assertIn(("Codex", "Review & QA", "prompt"), by)  # inherited message skipped
+            # Inherited message is skipped so the child's own prompt classifies it.
+            self.assertIn(("Codex", "Review & QA", "prompt"), by)
             self.assertIn(("Claude Code", "Research & analysis", "prompt"), by)
             self.assertIn(("Antigravity", "Review & QA", "role"), by)
             self.assertIn(("Antigravity", "Unclassified", "unknown"), by)
             self.assertEqual(o["talk"][0]["count"], 1)
-            self.assertEqual(o["talk"][0]["relation"], "down")  # parent -> child is not a peer message
+            # Parent -> child is a down message, not a peer message.
+            self.assertEqual(o["talk"][0]["relation"], "down")
             self.assertEqual(len(o["talk"]), 1)
             self.assertEqual(sum(1 for n in o["nodes"] if n["parent"]), 3)
             blob = json.dumps(o)
@@ -91,15 +94,18 @@ class T(unittest.TestCase):
             jl(d / "cx" / "rollout-s2.jsonl", child("S2", "P", []))
             jl(d / "cx" / "rollout-s3.jsonl", child("S3", "OTHER", []))
             jl(d / "cx" / "rollout-s4.jsonl", child("S4", "P", []))
-            rows = child("S5", "P", [call("S3", "c9")])  # S5 -> S3: different parents, not siblings
-            rows.insert(1, call("S4", "inherited"))      # at index before start: inherited
+            # S5 -> S3 has different parents (not siblings), and the inserted call
+            # precedes start_ordinal so it is treated as inherited and ignored.
+            rows = child("S5", "P", [call("S3", "c9")])
+            rows.insert(1, call("S4", "inherited"))
             jl(d / "cx" / "rollout-s5.jsonl", rows)
             r, out = self.run_collect(d, "--codex", str(d / "cx"))
             self.assertEqual(r.returncode, 0, r.stderr)
             o = json.loads(out.read_text())
             self.assertEqual(sorted((t["relation"], t["count"]) for t in o["talk"]), [("peer", 1), ("up", 1)])
             rep = json.loads(r.stderr)
-            self.assertEqual(rep["unmatched"]["codex_send_message_target"], 1)  # timestamp-only target, once
+            # Timestamp-only target is counted as unmatched once.
+            self.assertEqual(rep["unmatched"]["codex_send_message_target"], 1)
             self.assertEqual(rep["skipped"]["codex_duplicate_send_message"], 3)
             self.assertEqual(rep["unmatched"]["codex_send_message_not_sibling"], 1)
 
@@ -179,6 +185,70 @@ class T(unittest.TestCase):
                 capture_output=True, text=True,
             )
             self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_injected_wrappers_skipped(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            jl(d / "cx" / "rollout-a.jsonl", [
+                {"type": "session_meta", "payload": {"id": "P1"}},
+                msg("# AGENTS.md instructions\nAlways review code carefully"),
+                msg("<environment_context>\nreview mode\n</environment_context>"),
+                msg("implement a parser"),
+            ])
+            jl(d / "cx" / "rollout-b.jsonl", [
+                {"type": "session_meta", "payload": {"id": "P2"}},
+                {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [
+                    {"type": "input_text", "text": "<system-reminder>audit everything</system-reminder>"},
+                    {"type": "input_text", "text": "implement a cache"},
+                ]}},
+            ])
+            jl(d / "cl" / "proj" / "S1.jsonl", [
+                {"message": {"role": "user", "content": "<system-reminder>review this</system-reminder>"}},
+                {"message": {"role": "user", "content": "implement a worker"}},
+            ])
+            r, out = self.run_collect(d, "--codex", str(d / "cx"), "--claude", str(d / "cl"))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            o = json.loads(out.read_text())
+            self.assertEqual([(n["service"], n["task"], n["basis"]) for n in o["nodes"]], [
+                ("Claude Code", "Engineering", "prompt"),
+                ("Codex", "Engineering", "prompt"),
+                ("Codex", "Engineering", "prompt"),
+            ])
+
+    def test_antigravity_wal_snapshot_read_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            db = d / "ag.db"
+            con = sqlite3.connect(db)
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("create table conversation_summaries(conversation_id,parent_conversation_id,agent_name,title,preview)")
+            con.execute("create table conversation_parents(conversation_id,parent_id)")
+            con.commit()
+            # Keep a reader open on the initial snapshot so committed WAL writes stay uncheckpointed.
+            reader = sqlite3.connect(db)
+            reader.execute("BEGIN")
+            reader.execute("SELECT count(*) FROM conversation_summaries").fetchall()
+            con.execute("insert into conversation_summaries values('A1',null,'','implement a parser','')")
+            con.execute("insert into conversation_summaries values('A2',null,'reviewer','x','')")
+            con.execute("insert into conversation_parents values('A2','A1')")
+            con.commit()
+            wal = Path(f"{db}-wal")
+            self.assertTrue(wal.is_file() and wal.stat().st_size > 0)
+            before_files = sorted(p.name for p in d.iterdir())
+            before_bytes = (db.read_bytes(), wal.read_bytes())
+            try:
+                out = d / "out" / "o.json"
+                out.parent.mkdir()
+                r, _ = self.run_collect(d, "--antigravity", str(db), out=out)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(before_bytes, (db.read_bytes(), wal.read_bytes()))
+                self.assertEqual(sorted(p.name for p in d.iterdir()), sorted(before_files + ["out"]))
+            finally:
+                reader.close()
+                con.close()
+            o = json.loads(out.read_text())
+            self.assertEqual(len(o["nodes"]), 2)
+            self.assertEqual(sum(1 for n in o["nodes"] if n["parent"]), 1)
 
 
 if __name__ == "__main__":

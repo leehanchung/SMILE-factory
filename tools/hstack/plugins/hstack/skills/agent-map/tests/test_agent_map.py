@@ -59,12 +59,13 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         for name in ("index.html", "map.svg", "audit.json"):
             self.assertTrue((out / name).is_file(), name)
-        root = ET.fromstring((out / "map.svg").read_text())  # standalone, parseable
+        # Verify standalone, parseable SVG and interactive HTML.
+        root = ET.fromstring((out / "map.svg").read_text())
         self.assertTrue(root.tag.endswith("svg"))
         self.assertIsInstance(json.loads((out / "audit.json").read_text()), dict)
         html = (out / "index.html").read_text().lower()
         self.assertIn("<svg", html)
-        self.assertIn("<script", html)  # interactive
+        self.assertIn("<script", html)
 
     def test_demo_mode(self):
         for extra in ((), ("--infer-context",)):
@@ -109,9 +110,10 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(audit["flags"]["context_sessions"], 0)
         self.assertEqual(audit["flags"]["role_only_sessions"], 1)
         svg = (out / "map.svg").read_text()
-        self.assertIn("#3B82F6", svg)  # Review & QA palette color
-        self.assertIn("#A78BFA", svg)  # Engineering palette color
-        self.assertIn("#6366F1", svg)  # Debugging & setup palette color
+        # Palette colors for Review & QA, Engineering, and Debugging & setup.
+        self.assertIn("#3B82F6", svg)
+        self.assertIn("#A78BFA", svg)
+        self.assertIn("#6366F1", svg)
         self.assertIn("Review coordination", svg)
 
     def test_render_direct_aliases_and_edge_cases(self):
@@ -131,7 +133,8 @@ class RenderTests(unittest.TestCase):
             ET.fromstring(svg)
             self.assertIn("#3B82F6", svg)
             self.assertIn("Review coordination", svg)
-            self.assertEqual(svg.count('fill="#FFFFFF">Other</text>'), 1)  # single Other service bar
+            # Expect a single merged Other service bar.
+            self.assertEqual(svg.count('fill="#FFFFFF">Other</text>'), 1)
             self.assertEqual(len([t for t in ET.fromstring(svg) if t.tag.endswith("rect") and t.attrib.get("fill") == "#2FA866"]), 6)
             html_text = h.read_text()
             self.assertNotIn("</script><img", html_text)
@@ -151,7 +154,7 @@ class RenderTests(unittest.TestCase):
         proc, out = self.render(sample())
         self.assertEqual(proc.returncode, 0, proc.stderr)
         audit = json.loads((out / "audit.json").read_text())
-        self.assertTrue(audit)  # non-empty audit report
+        self.assertTrue(audit)
         ET.fromstring((out / "map.svg").read_text())
 
     def test_unverified_node_not_attached_or_leaked(self):
@@ -164,21 +167,30 @@ class RenderTests(unittest.TestCase):
 
     def test_malformed_inputs_rejected(self):
         node = {"id": "a", "parent": "", "service": "x", "task": "t", "kind": "native"}
+        peer = dict(node, id="b")
         bad = [
             {"nodes": "nope", "talk": []},
             {"nodes": [dict(node, id=5)], "talk": []},
             {"nodes": [dict(node, kind="bogus")], "talk": []},
-            {"nodes": [node, dict(node)], "talk": []},  # duplicate id
-            {"nodes": [dict(node, parent="missing")], "talk": []},  # dangling parent
+            {"nodes": [dict(node, kind=[])], "talk": []},
+            {"nodes": [dict(node, kind={})], "talk": []},
+            # Duplicate id.
+            {"nodes": [node, dict(node)], "talk": []},
+            # Dangling parent reference.
+            {"nodes": [dict(node, parent="missing")], "talk": []},
             {"nodes": [node], "talk": [{"src": "a", "dst": "a", "type": "send_message",
                                         "relation": "peer", "count": "x"}]},
             {"nodes": [node], "talk": [{"src": "a", "dst": "a", "type": "send_message",
                                         "relation": "peer", "count": 1}]},
+            {"nodes": [node, peer], "talk": [{"src": "a", "dst": "b", "type": "send_message",
+                                              "relation": [], "count": 1}]},
+            {"nodes": [node, peer], "talk": [{"src": "a", "dst": "b", "type": "send_message",
+                                              "relation": {}, "count": 1}]},
         ]
         for data in bad:
             with self.subTest(data=data):
                 proc, _ = self.render(data)
-                self.assertNotEqual(proc.returncode, 0)
+                self.assertEqual(proc.returncode, 2)
                 self.assertNotIn("Traceback", proc.stderr)
 
     def test_invalid_json_file(self):
@@ -195,7 +207,8 @@ class RenderTests(unittest.TestCase):
         cases = [[n("a", "b"), n("b", "a")], [n("a", "a")]]
         for nodes in cases:
             with self.subTest(nodes=nodes):
-                proc, _ = self.render({"nodes": nodes, "talk": []})  # timeout guards hangs
+                # Subprocess timeout in run() guards against infinite loops.
+                proc, _ = self.render({"nodes": nodes, "talk": []})
                 self.assertNotEqual(proc.returncode, 0)
                 self.assertNotIn("Traceback", proc.stderr)
 

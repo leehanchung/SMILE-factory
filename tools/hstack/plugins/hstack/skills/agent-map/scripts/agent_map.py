@@ -37,8 +37,10 @@ TASK_CANON.update({a.lower(): t for a, t in zip(ALIASES, TASKS)})
 UNCLASSIFIED = "Unclassified"
 KINDS = {"native", "matched", ""}
 RELATIONS = {"peer", "up", "down"}
-DEFAULT_SMALL = 30  # maps with fewer sessions than this show every session
-DEFAULT_HUB = 10    # parents with >= this many children stay individual
+# Maps with fewer sessions than this show every session individually.
+DEFAULT_SMALL = 30
+# Parents with at least this many children stay individual.
+DEFAULT_HUB = 10
 
 
 class InputError(Exception):
@@ -101,7 +103,7 @@ def validate(data):
         kind = n.get("kind", "")
         if kind is None:
             kind = ""
-        if kind not in KINDS:
+        if not isinstance(kind, str) or kind not in KINDS:
             errs.append(f"nodes[{i}]: kind must be native, matched or empty")
             kind = ""
         basis = n.get("basis", "")
@@ -152,7 +154,7 @@ def validate(data):
         if not isinstance(typ, str) or not typ.strip():
             errs.append(f"talk[{i}]: type must be a non-empty string")
         rel = t.get("relation")
-        if rel not in RELATIONS:
+        if not isinstance(rel, str) or rel not in RELATIONS:
             errs.append(f"talk[{i}]: relation must be peer, up or down")
         cnt = t.get("count", 1)
         if not _is_int(cnt) or cnt < 1:
@@ -216,7 +218,8 @@ def classify(nodes, infer_context):
 # --------------------------------------------------------------------------- #
 def build(nodes, talk, small, hub, infer_context):
     by_id, children = classify(nodes, infer_context)
-    ref = {n["id"]: f"s{i + 1}" for i, n in enumerate(nodes)}  # input order
+    # Assign anonymous refs in input order.
+    ref = {n["id"]: f"s{i + 1}" for i, n in enumerate(nodes)}
 
     peer_ids = set()
     ignored_followups = 0

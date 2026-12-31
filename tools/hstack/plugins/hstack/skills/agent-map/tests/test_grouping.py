@@ -34,12 +34,14 @@ class GroupingTests(unittest.TestCase):
             node(2, "Research & analysis", "context"),
             node(3, "Research & analysis", "role"),
             node(4, "Research & analysis", "prompt"),
-            node(5, "Review & QA", "prompt"),  # singleton bin
+            # Singleton bin.
+            node(5, "Review & QA", "prompt"),
         ]
         a = self.audit_and_groups(nodes)
         t = a["totals"]
         self.assertEqual(t["sessions"], 5)
-        self.assertEqual(t["groups"], 2)  # one hub + one singleton bin
+        # One merged group plus one singleton bin.
+        self.assertEqual(t["groups"], 2)
         self.assertEqual(t["individual_satellites"], 1)
         self.assertEqual(a["classification_sources"],
                          {"context": 1, "prompt": 3, "role": 1})
