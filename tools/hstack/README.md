@@ -10,6 +10,7 @@ Works as a native plugin on **Claude Code**, **OpenAI Codex**, and **Cursor** wi
 
 | Skill | Description |
 |-------|-------------|
+| [`agent-map`](plugins/hstack/skills/agent-map/SKILL.md) | Build a local, METR-style circular agent orchestration map (`agent coworking infographic`) from Codex, Claude Code, and Antigravity session logs — outputs `index.html`, `map.svg`, and `audit.json` from verified parent links using stdlib Python 3.10+ only |
 | [`ambitious`](plugins/hstack/skills/ambitious/SKILL.md) | Deepen a prompt rather than enlarge it: answer what an expert would do, which raw sources, methods and outside checks they would use, then rewrite the ask and plan a subagent fan-out with independent verification |
 | `concept-infographic` | Source-grounded visual explanations of paper mechanisms, mathematics, and conceptual relationships, with adaptive layouts, checked equations, and a bundled illustrated example |
 | `copy-editing` | Professional copy editing, grammar, style guide, AI writing pattern detection, and verbosity diagnosis |
@@ -22,7 +23,7 @@ Works as a native plugin on **Claude Code**, **OpenAI Codex**, and **Cursor** wi
 | [`setup-agent-code-review`](plugins/hstack/skills/setup-agent-code-review/SKILL.md) | Set up independent GitHub PR reviewers, verify approvals on each commit, and iterate on findings until review is complete |
 | `tech-writing` | Strategic tech blog posts and industry analysis — short-form (800-1,500 words) and long-form (2,000-4,000 words) with concision rules and AI pattern avoidance |
 
-For example, ask `concept-infographic` to explain a paper subsection, Bradley–Terry loss with a numerical example, or Conway's law with corresponding team and system diagrams. It produces a standalone infographic plus a source/verification brief. Raster rendering requires an available image-generation tool; a host without one can prepare the brief and production prompt. Use `open-kimi-ppt` when the requested output is a slide deck or PPTD/PPTX project.
+For example, ask `concept-infographic` to explain a paper subsection, Bradley–Terry loss with a numerical example, or Conway's law with corresponding team and system diagrams. It produces a standalone infographic plus a source/verification brief. Raster rendering requires an available image-generation tool; a host without one can prepare the brief and production prompt. Use `agent-map` for a local circular agent orchestration map or `agent coworking infographic` built from verified session logs, and `open-kimi-ppt` when the requested output is a slide deck or PPTD/PPTX project.
 
 ## Repository Structure
 
