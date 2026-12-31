@@ -866,6 +866,535 @@ class ReviewTests(unittest.TestCase):
                         policy.resolve()
                 self.assertEqual(len(gh.call_args_list), 3)
 
+    def make_second_thread(self):
+        second_id = "PRRT_kwDOJfyKAs7K7ryF"
+        second_root = copy.deepcopy(self.root)
+        second_root["id"] = "PRRC_comment2"
+        second_root["body"] = "Fix second issue"
+        second_thread = {
+            "id": second_id,
+            "isResolved": False,
+            "resolvedBy": None,
+            "comments": {"totalCount": 1, "nodes": [second_root]},
+            "replies": {"nodes": [second_root]},
+        }
+        return second_id, second_root, second_thread
+
+    def make_historical_resolved_thread(
+        self, thread_id, resolved_by, total_count=1
+    ):
+        hist_root = copy.deepcopy(self.root)
+        hist_root["id"] = f"PRRC_{thread_id}"
+        hist_root["body"] = "Historical finding from earlier round"
+        return {
+            "id": thread_id,
+            "isResolved": True,
+            "resolvedBy": resolved_by,
+            "comments": {"totalCount": total_count, "nodes": [hist_root]},
+            "replies": {"nodes": [hist_root]},
+        }
+
+    def test_discussion_still_excludes_actions_bot_resolved_threads(self):
+        resolved_by_actions = copy.deepcopy(self.thread)
+        resolved_by_actions["isResolved"] = True
+        resolved_by_actions["resolvedBy"] = {
+            "login": "github-actions[bot]",
+            "__typename": "User",
+        }
+        with patch.object(
+            policy, "gh", return_value=[self.make_page([resolved_by_actions])]
+        ):
+            self.assertEqual(policy.discussion(self.slug), {})
+
+    def test_resolved_by_actions_bot_strict_identity_check(self):
+        self.assertTrue(
+            policy.resolved_by_actions_bot(
+                {
+                    "resolvedBy": {
+                        "login": "github-actions[bot]",
+                        "__typename": "User",
+                    }
+                }
+            )
+        )
+        self.assertTrue(
+            policy.resolved_by_actions_bot(
+                {"resolvedBy": {"login": "github-actions", "__typename": "Bot"}}
+            )
+        )
+        invalid_actors = [
+            None,
+            {},
+            {"login": "leehanchung", "__typename": "User"},
+            {"login": "github-actions", "__typename": "User"},
+            {"login": "github-actions[bot]", "__typename": "Bot"},
+            {"login": "codex-code-reviewer[bot]", "__typename": "User"},
+            {"login": "codex-code-reviewer", "__typename": "Bot"},
+            {"login": None, "__typename": "User"},
+        ]
+        for actor in invalid_actors:
+            with self.subTest(actor=actor):
+                self.assertFalse(
+                    policy.resolved_by_actions_bot({"resolvedBy": actor})
+                )
+
+    @patch.object(policy, "gh")
+    def test_resolve_partial_failure_and_same_outputs_retry(self, gh):
+        second_id, second_root, second_thread = self.make_second_thread()
+        two_threads = {
+            self.thread_id: copy.deepcopy(self.threads[self.thread_id]),
+            second_id: {
+                "finding": copy.deepcopy(second_root),
+                "replies": [],
+                "totalCount": 1,
+            },
+        }
+        digest = policy.conversation_digest(two_threads)
+        hist_bot = self.make_historical_resolved_thread(
+            "PRRT_hist_bot",
+            {"login": "github-actions[bot]", "__typename": "User"},
+            total_count=150,
+        )
+        hist_human = self.make_historical_resolved_thread(
+            "PRRT_hist_human",
+            {"login": "leehanchung", "__typename": "User"},
+        )
+        env = self.resolve_env(
+            THREAD_IDS=f"{self.thread_id},{second_id}",
+            CONVERSATION_SHA256=digest,
+        )
+
+        # Attempt 1: first thread succeeds, second thread fails.
+        gh.side_effect = [
+            self.receipt,
+            [
+                self.make_page(
+                    [
+                        hist_bot,
+                        hist_human,
+                        copy.deepcopy(self.thread),
+                        copy.deepcopy(second_thread),
+                    ]
+                )
+            ],
+            {
+                "data": {
+                    "resolveReviewThread": {
+                        "thread": {"id": self.thread_id, "isResolved": True}
+                    }
+                }
+            },
+            {"errors": [{"message": "transient upstream error"}]},
+        ]
+        with patch.dict(os.environ, env):
+            with self.assertRaises(RuntimeError):
+                policy.resolve()
+        self.assertEqual(len(gh.call_args_list), 4)
+        self.assertEqual(gh.call_args_list[2].args[-1], f"id={self.thread_id}")
+        self.assertEqual(gh.call_args_list[3].args[-1], f"id={second_id}")
+
+        # Attempt 2: rerun failed resolver with exact same reviewer outputs.
+        first_resolved = copy.deepcopy(self.thread)
+        first_resolved["isResolved"] = True
+        first_resolved["resolvedBy"] = {
+            "login": "github-actions[bot]",
+            "__typename": "User",
+        }
+        gh.reset_mock()
+        gh.side_effect = [
+            self.receipt,
+            [
+                self.make_page(
+                    [
+                        hist_bot,
+                        hist_human,
+                        first_resolved,
+                        copy.deepcopy(second_thread),
+                    ]
+                )
+            ],
+            {
+                "data": {
+                    "resolveReviewThread": {
+                        "thread": {"id": second_id, "isResolved": True}
+                    }
+                }
+            },
+        ]
+        with patch.dict(os.environ, env):
+            policy.resolve()
+        self.assertEqual(len(gh.call_args_list), 3)
+        self.assertEqual(gh.call_args_list[2].args[-1], f"id={second_id}")
+        summary = self.summary.read_text(encoding="utf-8")
+        self.assertIn(f"resolved 1 thread(s): {second_id}", summary)
+        self.assertIn(
+            f"already resolved by github-actions[bot]: {self.thread_id}",
+            summary,
+        )
+        self.assertNotIn("PRRT_hist_bot", summary)
+        self.assertNotIn("PRRT_hist_human", summary)
+
+    @patch.object(policy, "gh")
+    def test_resolve_all_done_retry_skips_all_mutations(self, gh):
+        second_id, second_root, second_thread = self.make_second_thread()
+        two_threads = {
+            self.thread_id: copy.deepcopy(self.threads[self.thread_id]),
+            second_id: {
+                "finding": copy.deepcopy(second_root),
+                "replies": [],
+                "totalCount": 1,
+            },
+        }
+        digest = policy.conversation_digest(two_threads)
+        first_resolved = copy.deepcopy(self.thread)
+        first_resolved["isResolved"] = True
+        first_resolved["resolvedBy"] = {
+            "login": "github-actions[bot]",
+            "__typename": "User",
+        }
+        second_resolved = copy.deepcopy(second_thread)
+        second_resolved["isResolved"] = True
+        second_resolved["resolvedBy"] = {
+            "login": "github-actions",
+            "__typename": "Bot",
+        }
+        hist_bot = self.make_historical_resolved_thread(
+            "PRRT_hist_old",
+            {"login": "github-actions[bot]", "__typename": "User"},
+        )
+        gh.side_effect = [
+            self.receipt,
+            [self.make_page([hist_bot, first_resolved, second_resolved])],
+        ]
+        with patch.dict(
+            os.environ,
+            self.resolve_env(
+                THREAD_IDS=f"{self.thread_id},{second_id}",
+                CONVERSATION_SHA256=digest,
+            ),
+        ):
+            policy.resolve()
+        self.assertEqual(len(gh.call_args_list), 2)
+        summary = self.summary.read_text(encoding="utf-8")
+        self.assertIn("all 2 approved thread(s) were already resolved", summary)
+        self.assertIn(self.thread_id, summary)
+        self.assertIn(second_id, summary)
+        self.assertNotIn("PRRT_hist_old", summary)
+
+    @patch.object(policy, "gh")
+    def test_resolve_retry_rejects_changes_on_already_resolved_thread(self, gh):
+        second_id, second_root, second_thread = self.make_second_thread()
+        reply = {
+            "id": "PRRC_reply1",
+            "author": {"login": "han", "__typename": "User"},
+            "body": "Fixed in abc123",
+            "updatedAt": "2026-12-31T19:00:00Z",
+        }
+        first_with_reply = copy.deepcopy(self.thread)
+        first_with_reply["isResolved"] = True
+        first_with_reply["resolvedBy"] = {
+            "login": "github-actions[bot]",
+            "__typename": "User",
+        }
+        first_with_reply["comments"]["totalCount"] = 2
+        first_with_reply["replies"]["nodes"].append(copy.deepcopy(reply))
+
+        baseline_threads = {
+            self.thread_id: {
+                "finding": copy.deepcopy(self.root),
+                "replies": [
+                    {
+                        "id": "PRRC_reply1",
+                        "author": "han",
+                        "author_type": "User",
+                        "body": "Fixed in abc123",
+                        "updatedAt": "2026-12-31T19:00:00Z",
+                    }
+                ],
+                "totalCount": 2,
+            },
+            second_id: {
+                "finding": copy.deepcopy(second_root),
+                "replies": [],
+                "totalCount": 1,
+            },
+        }
+        baseline_digest = policy.conversation_digest(baseline_threads)
+        env = self.resolve_env(
+            THREAD_IDS=f"{self.thread_id},{second_id}",
+            CONVERSATION_SHA256=baseline_digest,
+        )
+
+        reply_added = copy.deepcopy(first_with_reply)
+        reply_added["comments"]["totalCount"] = 3
+        reply_added["replies"]["nodes"].append(
+            {
+                "id": "PRRC_reply2",
+                "author": {"login": "han", "__typename": "User"},
+                "body": "Wait, revert that",
+                "updatedAt": "2026-12-31T20:30:00Z",
+            }
+        )
+
+        reply_edited = copy.deepcopy(first_with_reply)
+        reply_edited["replies"]["nodes"][1]["body"] = "Edited claim"
+
+        reply_deleted = copy.deepcopy(self.thread)
+        reply_deleted["isResolved"] = True
+        reply_deleted["resolvedBy"] = {
+            "login": "github-actions[bot]",
+            "__typename": "User",
+        }
+
+        root_edited = copy.deepcopy(first_with_reply)
+        root_edited["comments"]["nodes"][0]["body"] = "Edited finding"
+
+        truncated = copy.deepcopy(first_with_reply)
+        truncated["comments"]["totalCount"] = 105
+
+        for name, mutated_first in (
+            ("reply added on already resolved", reply_added),
+            ("reply edited on already resolved", reply_edited),
+            ("reply deleted on already resolved", reply_deleted),
+            ("root edited on already resolved", root_edited),
+            ("truncated replies on already resolved", truncated),
+        ):
+            with self.subTest(name=name):
+                gh.reset_mock()
+                gh.side_effect = [
+                    self.receipt,
+                    [
+                        self.make_page(
+                            [mutated_first, copy.deepcopy(second_thread)]
+                        )
+                    ],
+                ]
+                with patch.dict(os.environ, env):
+                    with self.assertRaises(RuntimeError):
+                        policy.resolve()
+                self.assertEqual(len(gh.call_args_list), 2)
+
+        # Post-approval timestamp on already-resolved thread fails even if digest matches.
+        late_first = copy.deepcopy(first_with_reply)
+        late_first["replies"]["nodes"][1]["updatedAt"] = "2026-12-31T20:31:27Z"
+        late_threads = copy.deepcopy(baseline_threads)
+        late_threads[self.thread_id]["replies"][0]["updatedAt"] = (
+            "2026-12-31T20:31:27Z"
+        )
+        gh.reset_mock()
+        gh.side_effect = [
+            self.receipt,
+            [self.make_page([late_first, copy.deepcopy(second_thread)])],
+        ]
+        with patch.dict(
+            os.environ,
+            self.resolve_env(
+                THREAD_IDS=f"{self.thread_id},{second_id}",
+                CONVERSATION_SHA256=policy.conversation_digest(late_threads),
+            ),
+        ):
+            with self.assertRaises(RuntimeError):
+                policy.resolve()
+        self.assertEqual(len(gh.call_args_list), 2)
+
+        # All-done retry also fails closed when a reply is added to an already-resolved thread.
+        second_resolved = copy.deepcopy(second_thread)
+        second_resolved["isResolved"] = True
+        second_resolved["resolvedBy"] = {
+            "login": "github-actions[bot]",
+            "__typename": "User",
+        }
+        gh.reset_mock()
+        gh.side_effect = [
+            self.receipt,
+            [self.make_page([reply_added, second_resolved])],
+        ]
+        with patch.dict(os.environ, env):
+            with self.assertRaises(RuntimeError):
+                policy.resolve()
+        self.assertEqual(len(gh.call_args_list), 2)
+
+    @patch.object(policy, "gh")
+    def test_resolve_retry_negative_cases(self, gh):
+        second_id, second_root, second_thread = self.make_second_thread()
+        two_threads = {
+            self.thread_id: copy.deepcopy(self.threads[self.thread_id]),
+            second_id: {
+                "finding": copy.deepcopy(second_root),
+                "replies": [],
+                "totalCount": 1,
+            },
+        }
+        digest = policy.conversation_digest(two_threads)
+        env = self.resolve_env(
+            THREAD_IDS=f"{self.thread_id},{second_id}",
+            CONVERSATION_SHA256=digest,
+        )
+
+        def actions_resolved(thread):
+            item = copy.deepcopy(thread)
+            item["isResolved"] = True
+            item["resolvedBy"] = {
+                "login": "github-actions[bot]",
+                "__typename": "User",
+            }
+            return item
+
+        bad_resolvers = [
+            ("resolved by human", {"login": "leehanchung", "__typename": "User"}),
+            (
+                "resolved by reviewer app User",
+                {"login": "codex-code-reviewer[bot]", "__typename": "User"},
+            ),
+            (
+                "resolved by reviewer app Bot",
+                {"login": "codex-code-reviewer", "__typename": "Bot"},
+            ),
+            (
+                "resolved by github-actions User without bot suffix",
+                {"login": "github-actions", "__typename": "User"},
+            ),
+            (
+                "resolved by github-actions Bot with bot suffix",
+                {"login": "github-actions[bot]", "__typename": "Bot"},
+            ),
+            ("resolvedBy null", None),
+        ]
+        for name, actor in bad_resolvers:
+            with self.subTest(name=name):
+                first_bad = copy.deepcopy(self.thread)
+                first_bad["isResolved"] = True
+                first_bad["resolvedBy"] = actor
+                gh.reset_mock()
+                gh.side_effect = [
+                    self.receipt,
+                    [self.make_page([first_bad, copy.deepcopy(second_thread)])],
+                ]
+                with patch.dict(os.environ, env):
+                    with self.assertRaises(RuntimeError):
+                        policy.resolve()
+                self.assertEqual(len(gh.call_args_list), 2)
+
+        # New open discussion thread or reopened historical thread fails closed.
+        extra_open = copy.deepcopy(self.thread)
+        extra_open["id"] = "PRRT_extra_new_open"
+        gh.reset_mock()
+        gh.side_effect = [
+            self.receipt,
+            [
+                self.make_page(
+                    [
+                        actions_resolved(self.thread),
+                        copy.deepcopy(second_thread),
+                        extra_open,
+                    ]
+                )
+            ],
+        ]
+        with patch.dict(os.environ, env):
+            with self.assertRaises(RuntimeError):
+                policy.resolve()
+        self.assertEqual(len(gh.call_args_list), 2)
+
+        # Missing approved thread ID fails closed.
+        for name, remaining in (
+            ("missing resolved first thread", [copy.deepcopy(second_thread)]),
+            ("missing open second thread", [actions_resolved(self.thread)]),
+        ):
+            with self.subTest(name=name):
+                gh.reset_mock()
+                gh.side_effect = [self.receipt, [self.make_page(remaining)]]
+                with patch.dict(os.environ, env):
+                    with self.assertRaises(RuntimeError):
+                        policy.resolve()
+                self.assertEqual(len(gh.call_args_list), 2)
+
+        # Other ownership fails closed even if closed by github-actions[bot].
+        codex_resolved = actions_resolved(self.thread)
+        codex_resolved["comments"]["nodes"][0]["pullRequestReview"] = {
+            "body": "**Codex review**\n\nOther agent finding"
+        }
+        human_resolved = actions_resolved(self.thread)
+        human_resolved["comments"]["nodes"][0]["author"] = {
+            "login": "han",
+            "__typename": "User",
+        }
+        for name, wrong_owner in (
+            ("other agent thread resolved by actions bot", codex_resolved),
+            ("human thread resolved by actions bot", human_resolved),
+        ):
+            with self.subTest(name=name):
+                gh.reset_mock()
+                gh.side_effect = [
+                    self.receipt,
+                    [
+                        self.make_page(
+                            [wrong_owner, copy.deepcopy(second_thread)]
+                        )
+                    ],
+                ]
+                with patch.dict(os.environ, env):
+                    with self.assertRaises(RuntimeError):
+                        policy.resolve()
+                self.assertEqual(len(gh.call_args_list), 2)
+
+        # New head SHA, closed PR, or draft PR on retry fails closed.
+        for name, page in (
+            (
+                "new head on retry",
+                self.make_page(
+                    [actions_resolved(self.thread), copy.deepcopy(second_thread)],
+                    head_oid="c" * 40,
+                ),
+            ),
+            (
+                "closed PR on retry",
+                self.make_page(
+                    [actions_resolved(self.thread), copy.deepcopy(second_thread)],
+                    state="CLOSED",
+                ),
+            ),
+            (
+                "draft PR on retry",
+                self.make_page(
+                    [actions_resolved(self.thread), copy.deepcopy(second_thread)],
+                    is_draft=True,
+                ),
+            ),
+        ):
+            with self.subTest(name=name):
+                gh.reset_mock()
+                gh.side_effect = [self.receipt, [page]]
+                with patch.dict(os.environ, env):
+                    with self.assertRaises(RuntimeError):
+                        policy.resolve()
+                self.assertEqual(len(gh.call_args_list), 2)
+
+        # Duplicate thread ID across pages fails closed.
+        gh.reset_mock()
+        gh.side_effect = [
+            self.receipt,
+            [
+                self.make_page([actions_resolved(self.thread)]),
+                self.make_page(
+                    [copy.deepcopy(self.thread), copy.deepcopy(second_thread)]
+                ),
+            ],
+        ]
+        with patch.dict(os.environ, env):
+            with self.assertRaises(RuntimeError):
+                policy.resolve()
+        self.assertEqual(len(gh.call_args_list), 2)
+
+        # Dismissed approval receipt on retry fails closed before GraphQL query.
+        gh.reset_mock()
+        gh.side_effect = None
+        gh.return_value = dict(self.receipt, state="DISMISSED")
+        with patch.dict(os.environ, env):
+            with self.assertRaises(RuntimeError):
+                policy.resolve()
+        gh.assert_called_once()
+
 
 class WorkflowBoundaryTests(unittest.TestCase):
     def setUp(self):

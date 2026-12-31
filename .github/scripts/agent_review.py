@@ -13,6 +13,7 @@ from pathlib import Path
 ENV = os.environ
 TEXT = {"type": "string"}
 REVIEWER_SLUG = "codex-code-reviewer"
+RESOLVER_SLUG = "github-actions"
 VALID_AGENTS = frozenset({"Claude", "Codex"})
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 PR_RE = re.compile(r"^[1-9][0-9]{0,10}$")
@@ -47,7 +48,7 @@ query($owner:String!, $repo:String!, $pr:Int!, $endCursor:String) {
       headRefOid state isDraft
       reviewThreads(first:100,after:$endCursor) {
         pageInfo { hasNextPage endCursor }
-        nodes { id isResolved
+        nodes { id isResolved resolvedBy { login __typename }
           comments(first:1) {
             totalCount
             nodes { id author { login __typename } body path
@@ -145,10 +146,10 @@ def validate_thread_ids(raw):
     return sorted(seen)
 
 
-def eligible(thread, agent, slug):
-    """An open thread whose root is this agent's own finding, replies or not."""
+def owns_thread(thread, agent, slug):
+    """A review thread whose root is this agent's own finding."""
     roots = thread["comments"]["nodes"]
-    if thread["isResolved"] or not roots:
+    if not roots:
         return False
     root = roots[0]
     author = root["author"] or {}
@@ -157,6 +158,24 @@ def eligible(thread, agent, slug):
         author.get("__typename") == "Bot"
         and author.get("login") == slug
         and (review.get("body") or "").startswith(f"**{agent} review**\n")
+    )
+
+
+def eligible(thread, agent, slug):
+    """An open thread whose root is this agent's own finding, replies or not."""
+    return thread.get("isResolved") is False and owns_thread(thread, agent, slug)
+
+
+def resolved_by_actions_bot(thread):
+    """True only when GitHub records the expected Actions bot as resolver."""
+    resolved_by = thread.get("resolvedBy")
+    if not isinstance(resolved_by, dict):
+        return False
+    login = resolved_by.get("login")
+    typename = resolved_by.get("__typename")
+    return (
+        (typename == "User" and login == f"{RESOLVER_SLUG}[bot]")
+        or (typename == "Bot" and login == RESOLVER_SLUG)
     )
 
 
@@ -188,11 +207,12 @@ def replies(thread):
     ]
 
 
-def discussion(slug):
+def _collect_discussion(slug, allowed_resolved=None):
     agent = validate_agent(ENV.get("AGENT", ""))
     pr_number = validate_pr(ENV.get("PR", ""))
     head_sha = validate_head_sha(ENV.get("HEAD_SHA", ""))
     owner, repo = validate_repo(ENV.get("GITHUB_REPOSITORY", ""))
+    allowed = frozenset() if allowed_resolved is None else frozenset(allowed_resolved)
     pages = gh(
         "graphql",
         "--paginate",
@@ -209,6 +229,7 @@ def discussion(slug):
     if not pages:
         raise RuntimeError("No review data")
     findings = {}
+    already_resolved = set()
     for page in pages:
         if not isinstance(page, dict) or page.get("errors"):
             raise RuntimeError("GraphQL query returned errors")
@@ -222,13 +243,37 @@ def discussion(slug):
         ):
             raise RuntimeError("PR closed, draft or updated during review")
         for thread in pr["reviewThreads"]["nodes"]:
-            if eligible(thread, agent, slug):
-                thread_replies = replies(thread)
-                findings[thread["id"]] = {
-                    "finding": thread["comments"]["nodes"][0],
-                    "replies": thread_replies,
-                    "totalCount": thread["comments"]["totalCount"],
-                }
+            if not isinstance(thread, dict):
+                raise RuntimeError("Invalid review thread")
+            if not owns_thread(thread, agent, slug):
+                continue
+            is_resolved = thread.get("isResolved")
+            if not isinstance(is_resolved, bool):
+                raise RuntimeError("Invalid review thread state")
+            thread_id = thread.get("id")
+            if not isinstance(thread_id, str) or not thread_id:
+                raise RuntimeError("Invalid review thread ID")
+            if is_resolved:
+                if thread_id not in allowed:
+                    continue
+                if not resolved_by_actions_bot(thread):
+                    raise RuntimeError(
+                        "Approved review thread was resolved by an unexpected actor"
+                    )
+                already_resolved.add(thread_id)
+            if thread_id in findings:
+                raise RuntimeError("Duplicate review thread in response")
+            thread_replies = replies(thread)
+            findings[thread_id] = {
+                "finding": thread["comments"]["nodes"][0],
+                "replies": thread_replies,
+                "totalCount": thread["comments"]["totalCount"],
+            }
+    return findings, already_resolved
+
+
+def discussion(slug):
+    findings, _ = _collect_discussion(slug)
     return findings
 
 
@@ -537,7 +582,9 @@ def resolve(_folder=None):
         head_sha,
         expected_review_id=review_id,
     )
-    threads = discussion(REVIEWER_SLUG)
+    threads, already_resolved = _collect_discussion(
+        REVIEWER_SLUG, allowed_resolved=thread_ids
+    )
     if set(threads) != set(thread_ids):
         raise RuntimeError("Approved review threads changed before resolution")
     if conversation_digest(threads) != expected_digest:
@@ -550,7 +597,13 @@ def resolve(_folder=None):
             reply_updated = parse_timestamp(reply.get("updatedAt"))
             if reply_updated > submitted_at:
                 raise RuntimeError("Review conversation updated after approval")
-    for thread_id in thread_ids:
+    pending_thread_ids = [
+        thread_id for thread_id in thread_ids if thread_id not in already_resolved
+    ]
+    resolved_prior = [
+        thread_id for thread_id in thread_ids if thread_id in already_resolved
+    ]
+    for thread_id in pending_thread_ids:
         result = gh("graphql", "-f", f"query={RESOLVE}", "-f", f"id={thread_id}")
         if not isinstance(result, dict) or result.get("errors"):
             raise RuntimeError("Thread resolution failed")
@@ -563,10 +616,27 @@ def resolve(_folder=None):
             or resolved_thread.get("isResolved") is not True
         ):
             raise RuntimeError("Thread resolution failed")
+    if pending_thread_ids and resolved_prior:
+        detail = (
+            f"and resolved {len(pending_thread_ids)} thread(s): "
+            f"{', '.join(pending_thread_ids)} "
+            f"(already resolved by {RESOLVER_SLUG}[bot]: "
+            f"{', '.join(resolved_prior)})"
+        )
+    elif pending_thread_ids:
+        detail = (
+            f"and resolved {len(pending_thread_ids)} thread(s): "
+            f"{', '.join(pending_thread_ids)}"
+        )
+    else:
+        detail = (
+            f"and confirmed all {len(resolved_prior)} approved thread(s) were "
+            f"already resolved by {RESOLVER_SLUG}[bot]: "
+            f"{', '.join(resolved_prior)}"
+        )
     summary_text = (
         f"### {agent} resolved threads\n\n"
-        f"Verified approval `{review_id}` on `{head_sha}` and resolved "
-        f"{len(thread_ids)} thread(s): {', '.join(thread_ids)}"
+        f"Verified approval `{review_id}` on `{head_sha}` {detail}"
     )
     print(summary_text)
     if ENV.get("GITHUB_STEP_SUMMARY"):
