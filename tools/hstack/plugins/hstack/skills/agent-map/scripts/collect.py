@@ -82,12 +82,22 @@ class Collector:
         self.skipped = Counter()
         self.missing = Counter()
         self.unmatched = Counter()
-        self.parent_of = {}
+        self._codex_sessions = []
+        self._claude_assign = {}
+        self._claude_subs = []
+        self._ag_links = []
 
     def add(self, service, rid, parent="", text="", role="", native=False):
-        if not rid:
+        if not isinstance(rid, str) or not rid.strip():
             self.skipped["no_id"] += 1
             return
+        parent = parent if isinstance(parent, str) else ""
+        if parent == rid:
+            self.skipped["self_parent"] += 1
+            parent = ""
+            native = False
+        text = text if isinstance(text, str) else ""
+        role = role if isinstance(role, str) else ""
         k = (service, rid)
         if k in self.raw:
             self.skipped["duplicate"] += 1
@@ -104,18 +114,19 @@ class Collector:
         files = sorted(Path(root).rglob("rollout*.jsonl")) if Path(root).is_dir() else []
         if not files:
             self.missing["codex_source"] += 1
-        sessions = []
         for f in files:
             rows = read_rows(f)
             if rows is None:
                 self.skipped["codex_unreadable"] += 1
                 continue
             meta = next((as_dict(r.get("payload")) for r in rows if r.get("type") == "session_meta"), None)
-            if not meta or not meta.get("id"):
+            sid = meta.get("id") if meta else None
+            if not isinstance(sid, str) or not sid.strip():
                 self.skipped["codex_no_session_meta"] += 1
                 continue
             spawn = as_dict(as_dict(as_dict(meta.get("source")).get("subagent")).get("thread_spawn"))
             parent = spawn.get("parent_thread_id") or ""
+            parent = parent if isinstance(parent, str) else ""
             try:
                 start = int(spawn.get("subagent_history_start_ordinal") or 0) if parent else 0
             except (TypeError, ValueError):
@@ -127,19 +138,22 @@ class Collector:
                 p = as_dict(r.get("payload"))
                 if not text and p.get("type") == "message" and p.get("role") == "user":
                     cont = p.get("content")
-                    text = " ".join(c.get("text", "") for c in cont if isinstance(c, dict)) if isinstance(cont, list) else ""
+                    if isinstance(cont, list):
+                        text = " ".join(c.get("text", "") for c in cont
+                                        if isinstance(c, dict) and isinstance(c.get("text"), str))
                 if p.get("type") == "function_call" and p.get("name") == "send_message":
-                    calls.append((p.get("call_id") or f"i{idx}", p.get("arguments")))
+                    cid = p.get("call_id")
+                    calls.append((cid if isinstance(cid, str) and cid else f"i{idx}", p.get("arguments")))
             role = meta.get("agent_role") or spawn.get("agent_role") or ""
-            self.add("Codex", meta["id"], parent, text, role if isinstance(role, str) else "", native=bool(parent))
-            self.parent_of.setdefault(meta["id"], parent)
-            sessions.append((meta["id"], f, calls))
-        known = {sid: sid for sid, _, _ in sessions}
+            self.add("Codex", sid, parent, text, role if isinstance(role, str) else "", native=bool(parent))
+            self._codex_sessions.append((sid, f, calls))
+
+    def _resolve_codex_talk(self):
+        sessions = self._codex_sessions
+        known_id = {sid: sid for sid, _, _ in sessions}
+        known_path = {str(f): sid for sid, f, _ in sessions}
         names = Counter(f.name for _, f, _ in sessions)
-        for sid, f, _ in sessions:
-            known[str(f)] = sid
-            if names[f.name] == 1:
-                known[f.name] = sid
+        known_name = {f.name: sid for sid, f, _ in sessions if names[f.name] == 1}
         seen_calls = set()   # duplicate/resumed logs of one session must not double count
         for sid, _, calls in sessions:
             for cid, a in calls:
@@ -155,12 +169,13 @@ class Collector:
                 args = as_dict(args)
                 tgt = args.get("target") or args.get("to") or args.get("thread_id") or ""
                 tgt = tgt if isinstance(tgt, str) else ""
-                # Exact session id or log file name only; bare timestamps never match.
-                dst = known.get(tgt) or known.get(Path(tgt).name)
+                # Exact session id, full log path, or unique log filename only; bare timestamps never match.
+                dst = known_id.get(tgt) or known_path.get(tgt) or (known_name.get(Path(tgt).name) if tgt else None)
                 if not dst or dst == sid:
                     self.unmatched["codex_send_message_target"] += 1
                     continue
-                ps, pd = self.parent_of.get(sid, ""), self.parent_of.get(dst, "")
+                ps = self.raw.get(("Codex", sid), {}).get("parent", "")
+                pd = self.raw.get(("Codex", dst), {}).get("parent", "")
                 if ps == dst:
                     rel = "up"
                 elif pd == sid:
@@ -178,8 +193,6 @@ class Collector:
         files = sorted(base.rglob("*.jsonl")) if base.is_dir() else []
         if not files:
             self.missing["claude_source"] += 1
-        assign = {}   # (parent, agent_id) -> (description, role)
-        subs = []
         for f in files:
             sub = f.parent.name == "subagents"
             sid = f.stem
@@ -199,34 +212,46 @@ class Collector:
                     if not isinstance(c, dict):
                         continue
                     if c.get("type") == "text" and msg.get("role") == "user" and not first:
-                        first = c.get("text", "")
+                        t = c.get("text", "")
+                        if isinstance(t, str):
+                            first = t
                     elif c.get("type") == "tool_use" and c.get("name") in ("Agent", "Task"):
-                        i = as_dict(c.get("input"))
-                        uses[c.get("id")] = (i.get("description") or "", i.get("subagent_type") or "")
+                        tid = c.get("id")
+                        if isinstance(tid, str) and tid:
+                            i = as_dict(c.get("input"))
+                            desc = i.get("description") if isinstance(i.get("description"), str) else ""
+                            role = i.get("subagent_type") if isinstance(i.get("subagent_type"), str) else ""
+                            uses[tid] = (desc, role)
                     elif c.get("type") == "tool_result":
+                        tid = c.get("tool_use_id")
+                        if not isinstance(tid, str) or not tid:
+                            continue
                         aid = (r.get("toolUseResult") or {}).get("agentId") if isinstance(r.get("toolUseResult"), dict) else None
-                        if not aid:
+                        if not isinstance(aid, str) or not aid:
                             t = json.dumps(c.get("content"))
-                            m = re.search(r"agentId[:\s\"]+([A-Za-z0-9]+)", t)
+                            m = re.search(r"agentId[:\s\"]+([A-Za-z0-9_-]+)", t)
                             aid = m.group(1) if m else None
                         if aid:
-                            results[c.get("tool_use_id")] = aid
+                            results[tid] = aid
             for tid, (desc, role) in uses.items():   # order-independent: result may precede use
                 if tid in results:
-                    assign[(sid, results[tid])] = (desc, role)
+                    self._claude_assign[(sid, results[tid])] = (desc, role)
                 else:
                     self.unmatched["claude_agent_without_result"] += 1
             for tid in results:
                 if tid not in uses:
                     self.unmatched["claude_result_without_agent_use"] += 1
             if sub:
-                subs.append((sid, parent, first))
+                self._claude_subs.append((sid, parent, first))
             else:
                 self.add("Claude Code", sid, "", first)
-        for sid, parent, first in subs:
+
+    def _finalize_claude(self):
+        for sid, parent, first in self._claude_subs:
             aid = sid[len("agent-"):] if sid.startswith("agent-") else sid
-            desc, role = assign.get((parent, aid), ("", ""))
-            if not desc:
+            found = self._claude_assign.get((parent, aid)) or self._claude_assign.get((parent, sid))
+            desc, role = found if found is not None else ("", "")
+            if found is None or (not desc and not role):
                 self.unmatched["claude_subagent_without_assignment"] += 1
             self.add("Claude Code", sid, parent, desc or first, role, native=True)
 
@@ -250,25 +275,66 @@ class Collector:
         except sqlite3.Error:
             self.skipped["antigravity_unreadable"] += 1
             return
-        par = {c: pid for c, pid in links if pid}
-        for cid, pc, agent, title, prev in rows:
-            self.add("Antigravity", cid, pc or par.get(cid) or "", f"{title or ''} {prev or ''}", agent or "",
-                     native=bool(pc or par.get(cid)))
+        par = {}
         for c, pid in links:
-            if (("Antigravity", c) not in self.raw):
+            if c is None or pid is None:
+                continue
+            cs, ps = str(c), str(pid)
+            if ps:
+                par[cs] = ps
+            self._ag_links.append((cs, ps))
+        for cid, pc, agent, title, prev in rows:
+            if cid is None:
+                self.skipped["no_id"] += 1
+                continue
+            cids = str(cid)
+            pcs = str(pc) if pc else ""
+            parent = pcs or par.get(cids) or ""
+            self.add("Antigravity", cids, parent, f"{title or ''} {prev or ''}",
+                     str(agent) if agent else "", native=bool(parent))
+
+    def _finalize_antigravity(self):
+        for c, _ in self._ag_links:
+            if ("Antigravity", c) not in self.raw:
                 self.unmatched["antigravity_link_unknown_child"] += 1
 
     def build(self):
+        self._finalize_claude()
+        self._finalize_antigravity()
+        self._resolve_codex_talk()
         ids = {}
         for n, k in enumerate(sorted(self.raw), 1):
             ids[k] = f"n{n}"
-        nodes = []
+        parent_map = {}
         for k in sorted(self.raw, key=lambda k: ids[k]):
             d = self.raw[k]
             pk = (k[0], d["parent"]) if d["parent"] else None
-            if pk and pk not in self.raw:
+            if pk == k:
+                self.skipped["self_parent"] += 1
+                pk = None
+            elif pk and pk not in self.raw:
                 self.unmatched["parent_not_found"] += 1
                 pk = None
+            parent_map[k] = pk
+        # Break any parent cycles so collected output always passes validation.
+        state = {}
+        for k in sorted(self.raw, key=lambda k: ids[k]):
+            path, cur = [], k
+            while cur and cur not in state:
+                state[cur] = 1
+                path.append(cur)
+                nxt = parent_map.get(cur)
+                if nxt and state.get(nxt) == 1:
+                    parent_map[cur] = None
+                    self.skipped["parent_cycle"] += 1
+                    break
+                cur = nxt
+            for p in path:
+                state[p] = 2
+        nodes = []
+        for k in sorted(self.raw, key=lambda k: ids[k]):
+            d = self.raw[k]
+            pk = parent_map[k]
             task, basis = classify(d["text"], d["role"])
             nodes.append({"id": ids[k], "parent": ids[pk] if pk else "", "service": k[0], "task": task,
                           "kind": "native" if d["native"] and pk else "", "basis": basis})

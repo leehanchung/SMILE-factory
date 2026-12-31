@@ -67,12 +67,75 @@ class RenderTests(unittest.TestCase):
         self.assertIn("<script", html)  # interactive
 
     def test_demo_mode(self):
+        for extra in ((), ("--infer-context",)):
+            with self.subTest(extra=extra), TemporaryDirectory() as tmp:
+                out = Path(tmp) / "demo"
+                proc = run(AGENT_MAP, "--demo", "--out", out, "--owner", "Owner", *extra)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                ET.fromstring((out / "map.svg").read_text())
+                audit = json.loads((out / "audit.json").read_text())
+                self.assertTrue(audit["reconciled"])
+                src = audit["classification_sources"]
+                flags = audit["flags"]
+                self.assertEqual(
+                    flags["context_sessions"],
+                    sum(src.get(k, 0) for k in ("context", "inferred-parent", "inferred-children")),
+                )
+                self.assertEqual(flags["role_only_sessions"], src.get("role", 0))
+                self.assertEqual(
+                    flags["unclassified_sessions"],
+                    audit["totals"]["tasks"].get("Unclassified", 0),
+                )
+
+    def test_alias_task_canonicalization(self):
+        data = {
+            "nodes": [
+                {"id": "a1", "parent": "", "service": "Codex", "task": "QA", "kind": "native", "basis": "prompt"},
+                {"id": "a2", "parent": "", "service": "Codex", "task": "Review & QA", "kind": "native", "basis": "prompt"},
+                {"id": "a3", "parent": "a1", "service": "Codex", "task": "Build", "kind": "native", "basis": "prompt"},
+                {"id": "a4", "parent": "a1", "service": "Codex", "task": "debug", "kind": "native", "basis": "role"},
+                {"id": "a5", "parent": "", "service": "Codex", "task": "", "kind": "", "basis": "context"},
+            ],
+            "talk": [],
+        }
+        proc, out = self.render(data, extra=("--small", "1"))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        audit = json.loads((out / "audit.json").read_text())
+        self.assertEqual(
+            audit["totals"]["tasks"],
+            {"Debugging & setup": 1, "Engineering": 1, "Review & QA": 2, "Unclassified": 1},
+        )
+        # Missing task with basis="context" must not be counted as context-classified.
+        self.assertEqual(audit["flags"]["context_sessions"], 0)
+        self.assertEqual(audit["flags"]["role_only_sessions"], 1)
+        svg = (out / "map.svg").read_text()
+        self.assertIn("#3B82F6", svg)  # Review & QA palette color
+        self.assertIn("#A78BFA", svg)  # Engineering palette color
+        self.assertIn("#6366F1", svg)  # Debugging & setup palette color
+        self.assertIn("Review coordination", svg)
+
+    def test_render_direct_aliases_and_edge_cases(self):
+        sys.path.insert(0, str(SKILL / "scripts"))
+        import render as render_mod
         with TemporaryDirectory() as tmp:
-            out = Path(tmp) / "demo"
-            proc = run(AGENT_MAP, "--demo", "--out", out, "--owner", "Owner")
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            ET.fromstring((out / "map.svg").read_text())
-            self.assertTrue((out / "audit.json").is_file())
+            h, s = Path(tmp) / "i.html", Path(tmp) / "m.svg"
+            svcs = ["Codex", "Claude Code", "Antigravity", "Alpha", "Other", "Zeta", "Omega"]
+            gs = [
+                {"i": i, "svc": sv, "task": "QA" if i == 0 else "Build", "role": "D", "n": 2,
+                 "members": [f"s{i}a", f"s{i}b"]}
+                for i, sv in enumerate(svcs)
+            ]
+            gs.append({"i": len(svcs), "svc": "\x00", "task": "Debug", "role": "W", "n": 2, "members": ["sx", "sy"]})
+            render_mod.render(gs, [], '</script><img src=x> & "O"', h, s)
+            svg = s.read_text()
+            ET.fromstring(svg)
+            self.assertIn("#3B82F6", svg)
+            self.assertIn("Review coordination", svg)
+            self.assertEqual(svg.count('fill="#FFFFFF">Other</text>'), 1)  # single Other service bar
+            self.assertEqual(len([t for t in ET.fromstring(svg) if t.tag.endswith("rect") and t.attrib.get("fill") == "#2FA866"]), 6)
+            html_text = h.read_text()
+            self.assertNotIn("</script><img", html_text)
+            self.assertEqual(render_mod.role_name("QA", "W"), "Quality checks")
 
     def test_anonymity_of_ids_and_prompts(self):
         proc, out = self.render(sample())
@@ -109,6 +172,8 @@ class RenderTests(unittest.TestCase):
             {"nodes": [dict(node, parent="missing")], "talk": []},  # dangling parent
             {"nodes": [node], "talk": [{"src": "a", "dst": "a", "type": "send_message",
                                         "relation": "peer", "count": "x"}]},
+            {"nodes": [node], "talk": [{"src": "a", "dst": "a", "type": "send_message",
+                                        "relation": "peer", "count": 1}]},
         ]
         for data in bad:
             with self.subTest(data=data):

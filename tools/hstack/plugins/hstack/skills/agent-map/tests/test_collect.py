@@ -126,10 +126,59 @@ class T(unittest.TestCase):
             d = Path(d)
             p = d / "cx" / "rollout-a.jsonl"
             p.parent.mkdir()
-            p.write_text('[1]\nnot json\n{"type":"session_meta","payload":{"id":"P"}}\n{"type":"response_item","payload":5}\n')
+            p.write_text(
+                '[1]\nnot json\n'
+                '{"type":"session_meta","payload":{"id":"P"}}\n'
+                '{"type":"response_item","payload":5}\n'
+                '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":null}]}}\n'
+            )
+            (d / "cx" / "rollout-bad.jsonl").write_text('{"type":"session_meta","payload":{"id":123}}\n')
             r, out = self.run_collect(d, "--codex", str(d / "cx"))
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(len(json.loads(out.read_text())["nodes"]), 1)
+
+    def test_multi_codex_dirs_resumed_parent_and_cycles(self):
+        def call(t, cid):
+            return {"type": "response_item", "payload": {"type": "function_call", "name": "send_message",
+                    "call_id": cid, "arguments": json.dumps({"target": t})}}
+
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            # Dir 1 has parent P, child S1 (without parent in first copy), and self-parent X
+            jl(d / "cx1" / "rollout-p.jsonl", [{"type": "session_meta", "payload": {"id": "P"}}, msg("implement")])
+            jl(d / "cx1" / "rollout-s1-a.jsonl", [{"type": "session_meta", "payload": {"id": "S1"}}, call("S2", "c1")])
+            jl(d / "cx1" / "rollout-self.jsonl", [
+                {"type": "session_meta", "payload": {"id": "X", "source": {"subagent": {"thread_spawn": {"parent_thread_id": "X"}}}}},
+            ])
+            # Dir 2 has resumed S1 with parent P + duplicate call c1, sibling S2, and cycle C1 <-> C2
+            jl(d / "cx2" / "rollout-s1-b.jsonl", [
+                {"type": "session_meta", "payload": {"id": "S1", "source": {"subagent": {"thread_spawn": {"parent_thread_id": "P"}}}}},
+                call("S2", "c1"),
+            ])
+            jl(d / "cx2" / "rollout-s2.jsonl", [
+                {"type": "session_meta", "payload": {"id": "S2", "source": {"subagent": {"thread_spawn": {"parent_thread_id": "P"}}}}},
+            ])
+            jl(d / "cx2" / "rollout-c1.jsonl", [
+                {"type": "session_meta", "payload": {"id": "C1", "source": {"subagent": {"thread_spawn": {"parent_thread_id": "C2"}}}}},
+            ])
+            jl(d / "cx2" / "rollout-c2.jsonl", [
+                {"type": "session_meta", "payload": {"id": "C2", "source": {"subagent": {"thread_spawn": {"parent_thread_id": "C1"}}}}},
+            ])
+            r, out = self.run_collect(d, "--codex", str(d / "cx1"), "--codex", str(d / "cx2"))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            o = json.loads(out.read_text())
+            self.assertEqual([(t["relation"], t["count"]) for t in o["talk"]], [("peer", 1)])
+            rep = json.loads(r.stderr)
+            self.assertEqual(rep["skipped"]["codex_duplicate_send_message"], 1)
+            self.assertEqual(rep["skipped"]["self_parent"], 1)
+            self.assertEqual(rep["skipped"]["parent_cycle"], 1)
+            # Collected output must pass agent_map validation and render cleanly.
+            am = Path(__file__).resolve().parents[1] / "scripts" / "agent_map.py"
+            res = subprocess.run(
+                [sys.executable, "-I", str(am), str(out), "--out", str(d / "map"), "--owner", "Owner"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
 
 
 if __name__ == "__main__":

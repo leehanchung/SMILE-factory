@@ -30,6 +30,8 @@ ROLES = [("Review coordination", "Quality checks"), ("Research coordination", "R
          ("Plan coordination", "Personal logistics"), ("Comms coordination", "Message drafting"),
          ("Debug coordination", "Debug & setup"), ("Triage coordination", "Inbox triage")]
 CMAP = dict(zip(TASKS, COLORS))
+TASK_CANON = {t.lower(): t for t in TASKS}
+TASK_CANON.update({a.lower(): t for a, t in zip(ALIASES, TASKS)})
 RN = {t: {"D": d, "W": w} for t, (d, w) in zip(TASKS, ROLES)}
 DEFAULT_SV = ["Codex", "Claude Code", "Antigravity"]
 MAX_SERVICES = 6
@@ -38,14 +40,22 @@ SANS = "'Helvetica Neue', Helvetica, Arial, sans-serif"
 CHAR, GOLD, PURPLE, GREEN, DKGREEN = "#2B2F36", "#E0A100", "#8B5CF6", "#2FA866", "#165C37"
 W, H = 1600, 1965
 CX, CY, CR = 800, 1080, 735
-HAN_Y, HAN_H, SB_Y, SB_H = 140, 32, 235, 46
+OWNER_Y, OWNER_H, SB_Y, SB_H = 140, 32, 235, 46
 BASE_OP = 0.22
 NOTE_CTX = "Includes estimates from related sessions."
 NOTE_ROLE = "Includes estimates from agent roles."
 
 
+def canonical_task(task):
+    raw = clean(task or "").strip()
+    if not raw:
+        return "Unclassified"
+    return TASK_CANON.get(raw.lower(), raw)
+
+
 def role_name(task, r):
-    return RN.get(task, {}).get(r) or (f"{task} coordination" if r == "D" else f"{task} work")
+    t = canonical_task(task)
+    return RN.get(t, {}).get(r) or (f"{t} coordination" if r == "D" else f"{t} work")
 
 
 def two_lines(name):
@@ -110,6 +120,8 @@ def js_json(o):
 
 
 def _int(v, d=0):
+    if isinstance(v, bool):
+        return d
     try:
         return int(v)
     except (TypeError, ValueError):
@@ -120,8 +132,9 @@ def _normalize(groups, links):
     gs = []
     for k, g in enumerate(groups or []):
         role = "D" if g.get("role") == "D" else "W"
-        gs.append({"i": _int(g.get("i"), k), "svc": clean(g.get("svc") or "Unknown"),
-                   "task": clean(g.get("task") or "Unclassified"), "role": role,
+        svc = clean(g.get("svc") or "").strip() or "Unknown"
+        gs.append({"i": _int(g.get("i"), k), "svc": svc,
+                   "task": canonical_task(g.get("task")), "role": role,
                    "n": max(0, _int(g.get("n"), 1)),
                    "members": [clean(m) for m in (g.get("members") or [])],
                    "context": bool(g.get("context")), "roleOnly": bool(g.get("roleOnly"))})
@@ -145,7 +158,7 @@ def _services(gs):
             seen.append(g["svc"])
     svs = [s for s in DEFAULT_SV if s in seen] + sorted(s for s in seen if s not in DEFAULT_SV)
     if len(svs) > MAX_SERVICES:
-        keep = svs[: MAX_SERVICES - 1]
+        keep = [s for s in svs if s != "Other"][: MAX_SERVICES - 1]
         for g in gs:
             if g["svc"] not in keep:
                 g["svc"] = "Other"
@@ -180,8 +193,8 @@ def _build_svg(groups, links, SV, owner, title):
     bw = {s: max(minw, maxw * tot[s] / mt) for s in SV}
     spacing = min(470.0, 1460.0 / k_sv)
     bcx = {s: 800 + (i - (k_sv - 1) / 2) * spacing for i, s in enumerate(SV)}
-    hanx, KH = 800, 0.5
-    han_w = max(sum(bw.values()) * KH, 60.0)
+    owner_x, OWNER_K = 800, 0.5
+    owner_w = max(sum(bw.values()) * OWNER_K, 60.0)
 
     o = []
     A = o.append
@@ -192,11 +205,11 @@ def _build_svg(groups, links, SV, owner, title):
     A(f'<circle cx="{CX}" cy="{CY}" r="{CR}" fill="#FAFBFC" stroke="#E6E9ED" stroke-width="1.5"/>')
 
     # owner -> service
-    x = hanx - han_w / 2
+    x = owner_x - owner_w / 2
     tb = sum(bw.values()) or 1
     for s in SV:
-        sw = han_w * bw[s] / tb
-        A(f'<path d="{vflow(x + sw / 2, sw, HAN_Y + HAN_H, bcx[s], bw[s], SB_Y)}" fill="{GREEN}" fill-opacity="0.30"/>')
+        sw = owner_w * bw[s] / tb
+        A(f'<path d="{vflow(x + sw / 2, sw, OWNER_Y + OWNER_H, bcx[s], bw[s], SB_Y)}" fill="{GREEN}" fill-opacity="0.30"/>')
         x += sw
     # service -> its delegating groups
     for s in SV:
@@ -262,14 +275,14 @@ def _build_svg(groups, links, SV, owner, title):
         A(f'<g id="c{g["i"]}" style="cursor:pointer">{title_el}<circle cx="{gx:.1f}" cy="{gy:.1f}" r="{r:.1f}" fill="{col}" stroke="#FFFFFF" stroke-width="2.5"/>{ring}{t}</g>')
 
     # owner + platform bars
-    A(f'<rect x="{hanx - han_w / 2:.1f}" y="{HAN_Y}" width="{han_w:.1f}" height="{HAN_H}" rx="6" fill="{DKGREEN}"/>')
+    A(f'<rect x="{owner_x - owner_w / 2:.1f}" y="{OWNER_Y}" width="{owner_w:.1f}" height="{OWNER_H}" rx="6" fill="{DKGREEN}"/>')
     oname = owner.upper() if owner else "YOU"
     ofs = 19.0
-    ocap = (han_w - 16) / (0.62 * ofs + 2)
+    ocap = (owner_w - 16) / (0.62 * ofs + 2)
     if len(oname) > ocap:
-        ofs = max(10.0, min(19.0, (han_w - 16) / (0.62 * len(oname) + 2)))
-        oname = fit(oname, (han_w - 16) / (0.62 * ofs + 2))
-    A(f'<text x="{hanx}" y="{HAN_Y + 22}" text-anchor="middle" font-size="{ofs:.1f}" font-weight="700" fill="#FFFFFF" letter-spacing="2">{html.escape(oname)}</text>')
+        ofs = max(10.0, min(19.0, (owner_w - 16) / (0.62 * len(oname) + 2)))
+        oname = fit(oname, (owner_w - 16) / (0.62 * ofs + 2))
+    A(f'<text x="{owner_x}" y="{OWNER_Y + 22}" text-anchor="middle" font-size="{ofs:.1f}" font-weight="700" fill="#FFFFFF" letter-spacing="2">{html.escape(oname)}</text>')
     for s in SV:
         lab = s
         fs = min(24.0, (bw[s] - 16) / (0.6 * len(lab)))

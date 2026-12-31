@@ -28,6 +28,12 @@ TASKS = [
     "Writing & editing", "Notes & curation", "Eval design", "Visuals & media",
     "Personal planning", "Communications", "Debugging & setup", "Inbox triage",
 ]
+ALIASES = [
+    "QA", "Research", "Unclassified", "Build", "Writing", "Notes",
+    "Eval", "Visuals", "Planning", "Comms", "Debug", "Inbox",
+]
+TASK_CANON = {t.lower(): t for t in TASKS}
+TASK_CANON.update({a.lower(): t for a, t in zip(ALIASES, TASKS)})
 UNCLASSIFIED = "Unclassified"
 KINDS = {"native", "matched", ""}
 RELATIONS = {"peer", "up", "down"}
@@ -140,6 +146,8 @@ def validate(data):
         for label, v in (("src", src), ("dst", dst)):
             if not isinstance(v, str) or v not in ids:
                 errs.append(f"talk[{i}]: {label} references unknown id")
+        if isinstance(src, str) and src in ids and src == dst:
+            errs.append(f"talk[{i}]: src and dst cannot refer to the same node")
         typ = t.get("type")
         if not isinstance(typ, str) or not typ.strip():
             errs.append(f"talk[{i}]: type must be a non-empty string")
@@ -168,17 +176,18 @@ def classify(nodes, infer_context):
             children[n["parent"]].append(n["id"])
     for n in nodes:
         raw = n["task"].strip()
-        if raw in TASKS and raw != UNCLASSIFIED:
-            b = n["basis"]
-            n["_task"], n["source"] = raw, (
-                b if b in ("prompt", "context", "role") else "unknown")
-        elif raw == UNCLASSIFIED:
-            n["_task"], n["source"] = UNCLASSIFIED, "declared-unclassified"
-        elif raw == "":
+        canon = TASK_CANON.get(raw.lower()) if raw else None
+        if raw == "":
             n["_task"], n["source"] = UNCLASSIFIED, "missing"
+        elif canon == UNCLASSIFIED:
+            n["_task"], n["source"] = UNCLASSIFIED, "declared-unclassified"
+        elif canon is not None:
+            b = n["basis"]
+            n["_task"], n["source"] = canon, (
+                b if b in ("prompt", "context", "role") else "unknown")
         else:
             n["_task"], n["source"] = UNCLASSIFIED, "unknown-label"
-        n["context"] = n["basis"] == "context"
+        n["context"] = n["source"] == "context"
     originals = {n["id"]: n["_task"] for n in nodes}
     if infer_context:
         for n in nodes:
@@ -197,7 +206,7 @@ def classify(nodes, infer_context):
                 n["_task"], n["source"], n["context"] = cands.pop(), src, True
     for n in nodes:
         n["task"] = n["_task"]
-        n["roleOnly"] = n["basis"] == "role" and not n["context"]
+        n["roleOnly"] = n["source"] == "role"
         del n["_task"]
     return by_id, children
 
@@ -368,7 +377,7 @@ def demo_input():
         if r < 0.06:
             return "", ""
         if r < 0.10:
-            return "", "context"
+            return base, "context"
         if r < 0.16:
             return base, "role"
         return base, ""
