@@ -1,15 +1,26 @@
-"""Review one immutable PR diff. Only the publisher gets a reviewer token."""
+"""Review one immutable PR diff and hand off approved thread resolution."""
 
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 ENV = os.environ
 TEXT = {"type": "string"}
+REVIEWER_SLUG = "codex-code-reviewer"
+RESOLVER_SLUG = "github-actions"
+VALID_AGENTS = frozenset({"Claude", "Codex"})
+REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+PR_RE = re.compile(r"^[1-9][0-9]{0,10}$")
+SHA_RE = re.compile(r"^[0-9a-f]{40,64}$")
+REVIEW_ID_RE = re.compile(r"^[1-9][0-9]{0,20}$")
+THREAD_ID_RE = re.compile(r"^PRRT_[A-Za-z0-9_-]{1,120}={0,2}$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def record(**fields):
@@ -37,10 +48,15 @@ query($owner:String!, $repo:String!, $pr:Int!, $endCursor:String) {
       headRefOid state isDraft
       reviewThreads(first:100,after:$endCursor) {
         pageInfo { hasNextPage endCursor }
-        nodes { id isResolved
-          comments(first:1) { nodes { id author { login __typename } body path
-            originalLine pullRequestReview { body } } }
-          replies: comments(last:20) { nodes { id author { login } body } }
+        nodes { id isResolved resolvedBy { login __typename }
+          comments(first:1) {
+            totalCount
+            nodes { id author { login __typename } body path
+              originalLine updatedAt pullRequestReview { body } }
+          }
+          replies: comments(last:100) {
+            nodes { id author { login __typename } body updatedAt }
+          }
         }
       }
     }
@@ -61,10 +77,79 @@ def gh(*args, data=None):
     )
 
 
-def eligible(thread, agent, slug):
-    """An open thread whose root is this agent's own finding, replies or not."""
+def parse_timestamp(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Missing or invalid timestamp")
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("Timestamp must include timezone offset")
+    return parsed
+
+
+def validate_agent(agent):
+    if not isinstance(agent, str) or agent not in VALID_AGENTS:
+        raise ValueError("Invalid agent")
+    return agent
+
+
+def validate_repo(repo):
+    if not isinstance(repo, str) or not REPO_RE.fullmatch(repo):
+        raise ValueError("Invalid repository")
+    owner, name = repo.split("/", 1)
+    if owner in {".", ".."} or name in {".", ".."}:
+        raise ValueError("Invalid repository")
+    return owner, name
+
+
+def validate_pr(pr):
+    if not isinstance(pr, str) or not PR_RE.fullmatch(pr):
+        raise ValueError("Invalid pull request number")
+    return pr
+
+
+def validate_head_sha(sha):
+    if not isinstance(sha, str) or not SHA_RE.fullmatch(sha):
+        raise ValueError("Invalid head commit SHA")
+    return sha
+
+
+def validate_review_id(review_id):
+    if not isinstance(review_id, str) or not REVIEW_ID_RE.fullmatch(review_id):
+        raise ValueError("Invalid review ID")
+    return review_id
+
+
+def validate_digest(digest):
+    if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest):
+        raise ValueError("Invalid conversation digest")
+    return digest
+
+
+def validate_thread_ids(raw):
+    if isinstance(raw, str):
+        if not raw:
+            raise ValueError("Empty thread ID list")
+        items = raw.split(",")
+    elif isinstance(raw, (list, tuple, set, frozenset)):
+        items = list(raw)
+    else:
+        raise ValueError("Invalid thread ID list")
+    if not items:
+        raise ValueError("Empty thread ID list")
+    seen = set()
+    for item in items:
+        if not isinstance(item, str) or not THREAD_ID_RE.fullmatch(item):
+            raise ValueError("Invalid review thread ID")
+        if item in seen:
+            raise ValueError("Duplicate review thread ID")
+        seen.add(item)
+    return sorted(seen)
+
+
+def owns_thread(thread, agent, slug):
+    """A review thread whose root is this agent's own finding."""
     roots = thread["comments"]["nodes"]
-    if thread["isResolved"] or not roots:
+    if not roots:
         return False
     root = roots[0]
     author = root["author"] or {}
@@ -72,22 +157,62 @@ def eligible(thread, agent, slug):
     return (
         author.get("__typename") == "Bot"
         and author.get("login") == slug
-        and review.get("body", "").startswith(f"**{agent} review**\n")
+        and (review.get("body") or "").startswith(f"**{agent} review**\n")
+    )
+
+
+def eligible(thread, agent, slug):
+    """An open thread whose root is this agent's own finding, replies or not."""
+    return thread.get("isResolved") is False and owns_thread(thread, agent, slug)
+
+
+def resolved_by_actions_bot(thread):
+    """True only when GitHub records the expected Actions bot as resolver."""
+    resolved_by = thread.get("resolvedBy")
+    if not isinstance(resolved_by, dict):
+        return False
+    login = resolved_by.get("login")
+    typename = resolved_by.get("__typename")
+    return (
+        (typename == "User" and login == f"{RESOLVER_SLUG}[bot]")
+        or (typename == "Bot" and login == RESOLVER_SLUG)
     )
 
 
 def replies(thread):
-    """Later comments in the thread (most recent 20), as untrusted context."""
-    root = thread["comments"]["nodes"][0]["id"]
+    """Later comments in the thread in order; fail closed if truncated."""
+    comments_conn = thread["comments"]
+    root_id = comments_conn["nodes"][0]["id"]
+    total_count = comments_conn.get("totalCount")
+    if (
+        isinstance(total_count, bool)
+        or not isinstance(total_count, int)
+        or total_count < 1
+    ):
+        raise RuntimeError("Thread has too many replies to verify safely")
+    reply_nodes = [
+        reply for reply in thread["replies"]["nodes"] if reply["id"] != root_id
+    ]
+    if len(reply_nodes) + 1 != total_count:
+        raise RuntimeError("Thread has too many replies to verify safely")
     return [
-        {"author": (reply["author"] or {}).get("login"), "body": reply["body"]}
-        for reply in thread["replies"]["nodes"]
-        if reply["id"] != root
+        {
+            "id": reply["id"],
+            "author": (reply.get("author") or {}).get("login"),
+            "author_type": (reply.get("author") or {}).get("__typename"),
+            "body": reply["body"],
+            "updatedAt": reply.get("updatedAt"),
+        }
+        for reply in reply_nodes
     ]
 
 
-def discussion(slug):
-    owner, repo = ENV["GITHUB_REPOSITORY"].split("/")
+def _collect_discussion(slug, allowed_resolved=None):
+    agent = validate_agent(ENV.get("AGENT", ""))
+    pr_number = validate_pr(ENV.get("PR", ""))
+    head_sha = validate_head_sha(ENV.get("HEAD_SHA", ""))
+    owner, repo = validate_repo(ENV.get("GITHUB_REPOSITORY", ""))
+    allowed = frozenset() if allowed_resolved is None else frozenset(allowed_resolved)
     pages = gh(
         "graphql",
         "--paginate",
@@ -99,31 +224,116 @@ def discussion(slug):
         "-f",
         f"repo={repo}",
         "-F",
-        "pr=" + ENV["PR"],
+        "pr=" + pr_number,
     )
     if not pages:
         raise RuntimeError("No review data")
     findings = {}
+    already_resolved = set()
     for page in pages:
+        if not isinstance(page, dict) or page.get("errors"):
+            raise RuntimeError("GraphQL query returned errors")
         pr = page["data"]["repository"]["pullRequest"]
+        if not pr:
+            raise RuntimeError("No review data")
         if (
-            pr["headRefOid"] != ENV["HEAD_SHA"]
+            pr["headRefOid"] != head_sha
             or pr["state"] != "OPEN"
             or pr["isDraft"]
         ):
             raise RuntimeError("PR closed, draft or updated during review")
         for thread in pr["reviewThreads"]["nodes"]:
-            if eligible(thread, ENV["AGENT"], slug):
-                findings[thread["id"]] = {
-                    "finding": thread["comments"]["nodes"][0],
-                    "replies": replies(thread),
-                }
+            if not isinstance(thread, dict):
+                raise RuntimeError("Invalid review thread")
+            if not owns_thread(thread, agent, slug):
+                continue
+            is_resolved = thread.get("isResolved")
+            if not isinstance(is_resolved, bool):
+                raise RuntimeError("Invalid review thread state")
+            thread_id = thread.get("id")
+            if not isinstance(thread_id, str) or not thread_id:
+                raise RuntimeError("Invalid review thread ID")
+            if is_resolved:
+                if thread_id not in allowed:
+                    continue
+                if not resolved_by_actions_bot(thread):
+                    raise RuntimeError(
+                        "Approved review thread was resolved by an unexpected actor"
+                    )
+                already_resolved.add(thread_id)
+            if thread_id in findings:
+                raise RuntimeError("Duplicate review thread in response")
+            thread_replies = replies(thread)
+            findings[thread_id] = {
+                "finding": thread["comments"]["nodes"][0],
+                "replies": thread_replies,
+                "totalCount": thread["comments"]["totalCount"],
+            }
+    return findings, already_resolved
+
+
+def discussion(slug):
+    findings, _ = _collect_discussion(slug)
     return findings
 
 
-def snapshot(slug):
-    """Root findings only: a reply posted mid-review does not abort publishing."""
-    return {key: item["finding"] for key, item in discussion(slug).items()}
+def findings_only(threads):
+    return {key: item["finding"] for key, item in threads.items()}
+
+
+def conversation_digest(threads):
+    canonical = json.dumps(threads, sort_keys=True, separators=(",", ":")).encode(
+        "utf-8"
+    )
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def verify_approval_receipt(review, agent, slug, head_sha, expected_review_id=None):
+    validate_agent(agent)
+    validate_head_sha(head_sha)
+    if expected_review_id is not None:
+        validate_review_id(expected_review_id)
+    if not isinstance(review, dict):
+        raise RuntimeError("No verified approval for this revision")
+    raw_id = review.get("id")
+    if isinstance(raw_id, bool) or raw_id is None:
+        raise RuntimeError("No verified approval for this revision")
+    try:
+        review_id = validate_review_id(str(raw_id))
+    except ValueError as exc:
+        raise RuntimeError("No verified approval for this revision") from exc
+    if expected_review_id is not None and review_id != expected_review_id:
+        raise RuntimeError("No verified approval for this revision")
+    user = review.get("user")
+    body = review.get("body")
+    if (
+        not isinstance(user, dict)
+        or review.get("state") != "APPROVED"
+        or review.get("commit_id") != head_sha
+        or user.get("login") != slug + "[bot]"
+        or user.get("type") != "Bot"
+        or not isinstance(body, str)
+        or not body.startswith(f"**{agent} review**\n")
+    ):
+        raise RuntimeError("No verified approval for this revision")
+    try:
+        submitted_at = parse_timestamp(review.get("submitted_at"))
+    except ValueError as exc:
+        raise RuntimeError("No verified approval for this revision") from exc
+    return review_id, submitted_at
+
+
+def write_outputs(review_id, thread_ids, digest):
+    valid_review_id = validate_review_id(review_id)
+    valid_threads = validate_thread_ids(thread_ids)
+    valid_digest = validate_digest(digest)
+    output_path = ENV.get("GITHUB_OUTPUT")
+    if not output_path:
+        raise RuntimeError("GITHUB_OUTPUT is required to hand off thread resolution")
+    with Path(output_path).open("a", encoding="utf-8") as handle:
+        handle.write(f"review_id={valid_review_id}\n")
+        handle.write(f"thread_ids={','.join(valid_threads)}\n")
+        handle.write(f"conversation_sha256={valid_digest}\n")
 
 
 def numbered_diff(diff):
@@ -167,14 +377,19 @@ def numbered_diff(diff):
 
 
 def prepare(folder):
-    threads = discussion("codex-code-reviewer")
-    findings = {key: item["finding"] for key, item in threads.items()}
+    threads = discussion(REVIEWER_SLUG)
+    findings = findings_only(threads)
     (folder / "prior.json").write_text(json.dumps(findings))
-    # Show only the thread key as an ID, so the model cannot cite the comment's.
+    (folder / "conversation_sha256.txt").write_text(conversation_digest(threads))
+    # Show only the thread key as an ID and the latest 20 replies without IDs.
     shown = {
-        key: dict(
-            item, finding={k: v for k, v in item["finding"].items() if k != "id"}
-        )
+        key: {
+            "finding": {k: v for k, v in item["finding"].items() if k != "id"},
+            "replies": [
+                {"author": reply["author"], "body": reply["body"]}
+                for reply in item["replies"][-20:]
+            ],
+        }
         for key, item in threads.items()
     }
     diff = subprocess.check_output(
@@ -309,45 +524,127 @@ def publish(folder):
     prior = json.loads((folder / "prior.json").read_text())
     anchors = json.loads((folder / "anchors.json").read_text())
     summarize(verdict, anchors)
+    prior_digest = validate_digest(
+        (folder / "conversation_sha256.txt").read_text().strip()
+    )
     fixed = validate(verdict, prior)
-    slug = ENV["APP_SLUG"]
-    if slug != "codex-code-reviewer" or snapshot(slug) != prior:
+    agent = validate_agent(ENV.get("AGENT", ""))
+    pr_number = validate_pr(ENV.get("PR", ""))
+    head_sha = validate_head_sha(ENV.get("HEAD_SHA", ""))
+    owner, repo = validate_repo(ENV.get("GITHUB_REPOSITORY", ""))
+    slug = ENV.get("APP_SLUG", "")
+    if slug != REVIEWER_SLUG:
+        raise RuntimeError("Unexpected reviewer or changed discussion")
+    before = discussion(slug)
+    if findings_only(before) != prior or conversation_digest(before) != prior_digest:
         raise RuntimeError("Unexpected reviewer or changed discussion")
     comments = [
         dict(anchors[str(item["anchor"])], body=item["body"])
         for item in verdict["comments"]
     ]
     review = gh(
-        f"repos/{ENV['GITHUB_REPOSITORY']}/pulls/{ENV['PR']}/reviews",
+        f"repos/{owner}/{repo}/pulls/{pr_number}/reviews",
         "--method",
         "POST",
         "--input",
         "-",
         data={
-            "commit_id": ENV["HEAD_SHA"],
+            "commit_id": head_sha,
             "event": verdict["event"],
-            "body": f"**{ENV['AGENT']} review**\n\n" + verdict["body"],
+            "body": f"**{agent} review**\n\n" + verdict["body"],
             "comments": comments,
         },
     )
     print(review["html_url"])
-    if (
-        verdict["event"] != "APPROVE"
-        or review["commit_id"] != ENV["HEAD_SHA"]
-        or review["user"]["login"] != slug + "[bot]"
-        or review["state"] != "APPROVED"
-    ):
+    if verdict["event"] != "APPROVE":
         raise RuntimeError("No verified approval for this revision")
-    current = snapshot(slug)
-    if current != prior:
+    review_id, _ = verify_approval_receipt(review, agent, slug, head_sha)
+    after = discussion(slug)
+    if findings_only(after) != prior or conversation_digest(after) != prior_digest:
         raise RuntimeError("Discussion changed while posting review")
-    for thread_id in fixed:
+    if fixed:
+        write_outputs(review_id, fixed, prior_digest)
+
+
+def resolve(_folder=None):
+    agent = validate_agent(ENV.get("AGENT", ""))
+    pr_number = validate_pr(ENV.get("PR", ""))
+    head_sha = validate_head_sha(ENV.get("HEAD_SHA", ""))
+    review_id = validate_review_id(ENV.get("REVIEW_ID", ""))
+    thread_ids = validate_thread_ids(ENV.get("THREAD_IDS", ""))
+    expected_digest = validate_digest(ENV.get("CONVERSATION_SHA256", ""))
+    owner, repo = validate_repo(ENV.get("GITHUB_REPOSITORY", ""))
+    review = gh(f"repos/{owner}/{repo}/pulls/{pr_number}/reviews/{review_id}")
+    _, submitted_at = verify_approval_receipt(
+        review,
+        agent,
+        REVIEWER_SLUG,
+        head_sha,
+        expected_review_id=review_id,
+    )
+    threads, already_resolved = _collect_discussion(
+        REVIEWER_SLUG, allowed_resolved=thread_ids
+    )
+    if set(threads) != set(thread_ids):
+        raise RuntimeError("Approved review threads changed before resolution")
+    if conversation_digest(threads) != expected_digest:
+        raise RuntimeError("Review conversation changed before resolution")
+    for item in threads.values():
+        root_updated = parse_timestamp(item["finding"].get("updatedAt"))
+        if root_updated > submitted_at:
+            raise RuntimeError("Review conversation updated after approval")
+        for reply in item["replies"]:
+            reply_updated = parse_timestamp(reply.get("updatedAt"))
+            if reply_updated > submitted_at:
+                raise RuntimeError("Review conversation updated after approval")
+    pending_thread_ids = [
+        thread_id for thread_id in thread_ids if thread_id not in already_resolved
+    ]
+    resolved_prior = [
+        thread_id for thread_id in thread_ids if thread_id in already_resolved
+    ]
+    for thread_id in pending_thread_ids:
         result = gh("graphql", "-f", f"query={RESOLVE}", "-f", f"id={thread_id}")
-        if not result["data"]["resolveReviewThread"]["thread"]["isResolved"]:
+        if not isinstance(result, dict) or result.get("errors"):
             raise RuntimeError("Thread resolution failed")
+        resolved_thread = (
+            ((result.get("data") or {}).get("resolveReviewThread") or {}).get("thread")
+            or {}
+        )
+        if (
+            resolved_thread.get("id") != thread_id
+            or resolved_thread.get("isResolved") is not True
+        ):
+            raise RuntimeError("Thread resolution failed")
+    if pending_thread_ids and resolved_prior:
+        detail = (
+            f"and resolved {len(pending_thread_ids)} thread(s): "
+            f"{', '.join(pending_thread_ids)} "
+            f"(already resolved by {RESOLVER_SLUG}[bot]: "
+            f"{', '.join(resolved_prior)})"
+        )
+    elif pending_thread_ids:
+        detail = (
+            f"and resolved {len(pending_thread_ids)} thread(s): "
+            f"{', '.join(pending_thread_ids)}"
+        )
+    else:
+        detail = (
+            f"and confirmed all {len(resolved_prior)} approved thread(s) were "
+            f"already resolved by {RESOLVER_SLUG}[bot]: "
+            f"{', '.join(resolved_prior)}"
+        )
+    summary_text = (
+        f"### {agent} resolved threads\n\n"
+        f"Verified approval `{review_id}` on `{head_sha}` {detail}"
+    )
+    print(summary_text)
+    if ENV.get("GITHUB_STEP_SUMMARY"):
+        with Path(ENV["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+            print(summary_text, file=summary)
 
 
 if __name__ == "__main__":
-    {"prepare": prepare, "openai": openai, "publish": publish}[sys.argv[1]](
-        Path(ENV["RUNNER_TEMP"])
-    )
+    {"prepare": prepare, "openai": openai, "publish": publish, "resolve": resolve}[
+        sys.argv[1]
+    ](Path(ENV.get("RUNNER_TEMP", ".")))

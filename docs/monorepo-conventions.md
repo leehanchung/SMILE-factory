@@ -125,23 +125,41 @@ the [publisher](../.github/scripts/agent_review.py). Claude Code uses
 `CLAUDE_CODE_OAUTH_TOKEN`, the API reviewer uses `OPENAI_API_KEY`, and
 the publisher uses `CODEX_APP_ID` and `CODEX_APP_PRIVATE_KEY`.
 
-The required checks `Claude PR review` and `Codex PR review` each need a
-submitted approval on the PR head. Both publish under the installed
-`codex-code-reviewer` GitHub App. Read the review heading to identify the
-agent. The Codex check retains its branch protection name and uses the
-OpenAI Responses API with `CODEX_API_MODEL` (default `gpt-4.1`). The separate
-Codex GitHub connector may also leave comments. Its reactions do not count
-as approvals. No droplet login or rotating token is used by these checks.
+The required checks `Claude PR review` and `Codex PR review` run with a
+read-only `GITHUB_TOKEN` (`contents: read`, `pull-requests: read`) and each
+needs a submitted approval on the PR head. Both publish under the installed
+`codex-code-reviewer` GitHub App minted with `pull-requests: write` only.
+Read the review heading to identify the agent. The Codex check retains its
+branch protection name and uses the OpenAI Responses API with
+`CODEX_API_MODEL` (default `gpt-4.1`). The separate Codex GitHub connector
+may also leave comments. Its reactions do not count as approvals. No droplet
+login or rotating token is used by these checks.
 
-Each agent receives the full text diff and its own unanswered findings.
-An approval must explicitly cover all those findings before the publisher
-can resolve them. Discussions with replies and findings from other accounts
-need separate review. A failed check can indicate findings or a service
-failure. Inspect the review and job log, then fix and push or rerun the
-failed job. Forks need a maintainer-reviewed branch in this repository.
-The workflow runs the base revision of the policy, so changes to the
-policy itself take effect after merge. Run
-`python3 .github/scripts/test_agent_review.py` locally when changing it.
+Each agent receives the full text diff, its own open findings, and later
+thread replies as untrusted context. An approval must explicitly cover all
+those findings before automatic resolution can proceed. Any reply or finding
+added, edited, or deleted mid-review or after approval aborts automatic
+resolution (fail closed). Findings from other accounts need separate review.
+
+Thread resolution runs in two isolated per-reviewer jobs (`Resolve approved
+Claude threads` and `Resolve approved Codex threads`), each depending only on
+its corresponding review job so rerunning a failed review resolves only that
+reviewer's threads. Each resolver uses only a job-scoped `GITHUB_TOKEN`
+(`contents: write`, `pull-requests: write`, as required by GitHub's GraphQL
+`resolveReviewThread` mutation), no repository secrets,
+`persist-credentials: false`, and only the trusted base SHA policy without
+fetching PR head. Each review job hands off only constrained outputs
+(`review_id`, validated `thread_ids`, and `conversation_sha256`), and its
+resolver re-verifies the immutable PR head, reviewer identity, approval
+receipt, and unchanged conversation (including replies and timestamps) before
+resolving each approved thread.
+
+A failed check can indicate findings or a service failure. Inspect the review
+and job log, then fix and push or rerun the failed job. Forks need a
+maintainer-reviewed branch in this repository. The workflow runs the base
+revision of the policy, so changes to the policy itself take effect after
+merge. Run `python3 .github/scripts/test_agent_review.py` locally when
+changing it.
 
 ## Branch protection on main
 
