@@ -53,15 +53,10 @@ Resolve every `FAIL` before proceeding. If port `8000` is taken on this Droplet,
 
 ---
 
-## 2. DNS and GitHub Pages blog
+## 2. DNS
 
 1. At your DNS provider (or DigitalOcean Networking -> Domains), add an `A` record (and `AAAA` if the Droplet has IPv6) for `ask` pointing to the Droplet's public IP. **DNS-only, no CDN proxy** (see [Proxy and host handling](#proxy-and-host-handling-what-the-code-does)). Add a `CAA` record: `0 issue "letsencrypt.org"`.
-2. Do not point `ask` at `leehanchung.github.io` and do not leave a dangling GitHub Pages CNAME for it (subdomain takeover). The blog stays on GitHub Pages; only the MCP endpoint lives on the Droplet.
-3. Blog repo (`leehanchung.github.io`):
-   - Add to `_config.yml`: `ask_han_mcp_url: https://ask.example.com/mcp`
-   - Copy `apps/ask_han/blog/ask-han.md` to `ask-han/index.md` (see `blog/INSTALL.md`).
-   - Run `bundle exec jekyll build` and confirm the URL appears in all three connection snippets.
-   - Publish the blog change **only after Section 11 passes**.
+2. Do not point `ask` at a GitHub Pages site and do not leave a dangling CNAME for it (subdomain takeover). Only the MCP endpoint lives on the Droplet.
 
 ---
 

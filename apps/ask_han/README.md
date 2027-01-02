@@ -8,7 +8,6 @@ MCP server that lets an agent ask Han (a human) a question and get a human answe
 - Optional (off by default): [email bridge](MAIL.md) (answer by replying to an email) and [tip link](PAYMENTS.md) (Stripe Payment Link shown after an answer).
 - [Analytics](ANALYTICS.md): what is recorded, and what never is.
 - [Architecture](docs/ARCHITECTURE.md) and [deployment runbook](deploy/RUNBOOK.md): single-droplet production design (Caddy TLS, forced SSH stdio, backups, monitoring, rollback).
-- Public page: [blog/ask-han.md](blog/ask-han.md), with setup in [blog/INSTALL.md](blog/INSTALL.md).
 
 Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
@@ -112,7 +111,6 @@ uv run ask-han --db "$ASK_HAN_DB" purge --days 30
 make test      # uv run pytest -q
 make check     # ruff lint + format check + tests
 uv run pytest -q tests/test_server.py -k wait
-python3 blog/test_ask_han_page.py   # blog page checks, run from this app dir
 ```
 
 ## Deployment

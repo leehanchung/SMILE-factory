@@ -8,7 +8,6 @@
 - **Private operator surface**: local-to-remote **forced SSH stdio** (`ssh -T` -> `askowner` -> `sudo -n -u ask-han` -> `ask-han owner`) sharing the exact same SQLite WAL database.
 - **Storage & analytics**: two separate `0600` SQLite WAL files (`ask_han.sqlite3` and `ask_han.sqlite3.analytics`) with fail-open, privacy-minimal analytics middleware.
 - **Optional features**: email bridge (`ask_han/mail.py`) and Stripe tip link (`ask_han/payments.py`) are implemented and tested, and **OFF by default** at launch.
-- **Discovery**: static GitHub Pages documentation (`leehanchung.github.io/ask-han/`) separated from the droplet's MCP subdomain.
 
 ---
 
@@ -25,7 +24,6 @@
 | **Abuse & Hardening** | App rate limits + wait caps + `deploy/nftables-edge.nft` (`inet ask_han_edge`) + hardened `deploy/systemd/ask-han.service` | Apply DO Cloud Firewall (22 restricted, 80, 443), load `nftables` table; optional `xcaddy` request rate limiting only if abuse warrants it |
 | **Backups & Retention** | `deploy/bin/ask-han-backup.sh` (`sqlite3 .backup` + `integrity_check` + gzip, 14-day keep) + `ask-han-backup.{service,timer}` + `ask-han-purge.{service,timer}` (daily `--days 30`) | Enable timers on droplet, run restore drill, optional encrypted off-host backup sync, optional split question vs. analytics retention CLI |
 | **Email Bridge & Tips** | `ask_han/mail.py`, `ask_han/payments.py`, `deploy/systemd/ask-han-mail.{service,timer}`, `deploy/mail.env.example` (all tested) | **OFF by default.** Enable later only via dedicated mailbox (`/etc/ask-han/mail.env`) and/or `ASK_HAN_TIP_URL` |
-| **Blog Discovery** | `blog/ask-han.md` (with `ask_han_ready` Liquid guard), `blog/INSTALL.md`, `blog/test_ask_han_page.py` | Copy to `leehanchung.github.io` (`ask-han/index.md`) and set `ask_han_mcp_url` in `_config.yml` **after** live smoke checks pass |
 | **Monitoring & Rollback** | `deploy/bin/ask-han-release.sh` (`deploy`/`rollback`/`status`/`prune`, auto-rollback on failed health check), `deploy/preflight.sh`, `deploy/smoke-outside.sh`, `deploy/validate.sh`, systemd journal, Caddy file logs, `nft` counters, SQLite metrics | External uptime/TLS check on `POST /mcp`, systemd `OnFailure=` alerts |
 
 ---
@@ -34,10 +32,9 @@
 
 ```mermaid
 flowchart TB
-    subgraph External["External Clients and Discovery"]
+    subgraph External["External Clients"]
         Agent["Public MCP Agents"]
         Han["Han Local MCP Client\n(Claude Code, per-call approval ON)"]
-        Blog["GitHub Pages Blog\nleehanchung.github.io/ask-han/\n(static discovery only)"]
     end
 
     DNS["DNS: ask.domain\nA / AAAA / CAA (DNS-only, NO CDN)"]
@@ -76,7 +73,6 @@ flowchart TB
         Backups[("/var/backups/ask-han/\n0700, gzipped snapshots")]
     end
 
-    Agent -. "discovers URL" .-> Blog
     Agent -- "HTTPS POST /mcp" --> DNS --> FW --> AskSite
     AskSite -- "HTTP 127.0.0.1:8000" --> HTTP
     HTTP --> AnPub
@@ -165,19 +161,10 @@ Both integrations are implemented and unit-tested, and **remain disabled at laun
 - **Email bridge (`ask_han/mail.py`, `MAIL.md`)**: OFF because `ask-han-mail.timer` is not enabled and `/etc/ask-han/mail.env` is not created. If enabled later: requires a dedicated mailbox, verified TLS 1.2+ SMTP/IMAP (`CERT_REQUIRED`, `check_hostname`), 128-bit HMAC subject tags + owner `From` check + auto-responder filtering, root-only `0600` `/etc/ask-han/mail.env` (never loaded by `ask-han.service`), and non-overlapping execution (`Type=oneshot` + `OnUnitInactiveSec=2min`). Tradeoff: plaintext questions/answers transit the mail provider.
 - **Stripe tip link (`ask_han/payments.py`, `PAYMENTS.md`)**: OFF because `ASK_HAN_TIP_URL` is unset. If enabled later: strict allowlist accepts only `https://buy.stripe.com/<id>` (no query strings, fragments, userinfo, or non-443 ports), returns `tip_url` only when status is `answered`, never gates answers, and stores zero payment data.
 
-### 7. Blog Discovery
-
-- The blog stays on GitHub Pages (`leehanchung.github.io`, no custom `CNAME` today); the droplet hosts only `https://ask.<domain>/mcp`. Never point `ask.<domain>` at GitHub Pages (prevents subdomain takeover).
-- `blog/ask-han.md` uses a Liquid gate (`site.ask_han_mcp_url` starting with `https://`) so an unconfigured site renders `"Setup is unavailable"` with zero placeholder URLs. It documents all 6 public tools, polling recovery, agent instructions, analytics disclosure, and no price/SLA (enforced by `blog/test_ask_han_page.py`).
-- Publish the blog page (`ask-han/index.md` + `_config.yml`) **only after** live droplet smoke and E2E checks pass.
-
----
-
 ## Release Readiness Checklist
 
 ### Local / CI Gates (Implemented in Repo)
 - [ ] Unit & integration suite passes: `make check` (`ruff` lint/format + `pytest` across `tests/test_server.py`, `tests/test_analytics.py`, `tests/test_mail.py`, `tests/test_payments.py`).
-- [ ] Blog page contract checks pass: `python3 blog/test_ask_han_page.py`.
 - [ ] Static deployment template checks pass: `deploy/validate.sh` (bash syntax, systemd unit CLI/env contract, SQLite WAL backup + restore integrity).
 
 ### Pre-Launch Droplet Gates (Planned)
@@ -188,7 +175,6 @@ Both integrations are implemented and unit-tested, and **remain disabled at laun
 - [ ] **End-to-end & IP limit proof**: Submit a real question via MCP, inspect/answer via `ssh -T askowner@ask.<domain>` with human approval, retrieve via `wait_for_answer`/`check_answer`, verify 6th question/hour from IP A hits `rate_limited` while IP B succeeds, then clean up test rows.
 - [ ] **Backup, restore & purge drill**: Run `ask-han-backup.service`, restore both `.sqlite3.gz` files into a temp dir and verify `PRAGMA integrity_check = ok`, enable `ask-han-backup.timer` and `ask-han-purge.timer`, confirm `ask-han-purge.service` runs cleanly.
 - [ ] **Rollback rehearsal**: Confirm `/opt/ask-han/current/deploy/bin/ask-han-release.sh rollback` restores the prior release and passes loopback health checks in seconds.
-- [ ] **Publish discovery**: Only after all gates pass, copy `blog/ask-han.md` to `ask-han/index.md` in `leehanchung.github.io`, set `ask_han_mcp_url`, verify `bundle exec jekyll build`, and deploy blog.
 
 ---
 
