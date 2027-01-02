@@ -157,6 +157,29 @@ def test_automatic_replies_ignored(hdr):
     assert run(s)["ignored"] == 1 and s.answers == {}
 
 
+def test_exchange_suppress_header_on_normal_reply_is_accepted():
+    m = EmailMessage()
+    m["From"] = "owner@example.com"
+    m["Subject"] = "Re: " + mail.make_tag(SECRET, "q1")
+    m["X-Auto-Response-Suppress"] = "DR, RN, NRN, OOF, AutoReply"
+    m.set_content("Do Y.")
+    FakeIMAP.messages[1] = m.as_bytes()
+    s = Store([])
+    assert run(s)["answered"] == 1 and s.answers == {"q1": "Do Y."}
+
+
+def test_exchange_out_of_office_with_suppress_header_still_ignored():
+    m = EmailMessage()
+    m["From"] = "owner@example.com"
+    m["Subject"] = "Automatic reply: " + mail.make_tag(SECRET, "q1")
+    m["X-Auto-Response-Suppress"] = "All"
+    m["Auto-Submitted"] = "auto-replied"
+    m.set_content("away")
+    FakeIMAP.messages[1] = m.as_bytes()
+    s = Store([])
+    assert run(s)["ignored"] == 1 and s.answers == {}
+
+
 def test_automatic_subject_ignored():
     m = EmailMessage()
     m["From"] = "owner@example.com"
@@ -165,6 +188,35 @@ def test_automatic_subject_ignored():
     FakeIMAP.messages[1] = m.as_bytes()
     s = Store([])
     assert run(s)["ignored"] == 1 and s.answers == {}
+
+
+def test_smtp_failure_does_not_block_inbound_replies():
+    class BrokenSMTP(FakeSMTP):
+        def __enter__(self):
+            raise OSError("smtp down")
+
+    FakeIMAP.messages[1] = reply("q1", "still works")
+    s = Store([("q2", "pending?")])
+    with pytest.raises(OSError):
+        mail.run_once(s, CFG, smtp_factory=BrokenSMTP, imap_factory=FakeIMAP)
+    assert s.answers == {"q1": "still works"} and s.sent == []
+
+
+def test_unparseable_mime_is_quarantined_and_does_not_block_valid_reply(monkeypatch):
+    real = mail.email.message_from_bytes
+
+    def boom(raw, *a, **k):
+        if b"BOOM" in raw:
+            raise RecursionError
+        return real(raw, *a, **k)
+
+    monkeypatch.setattr(mail.email, "message_from_bytes", boom)
+    FakeIMAP.messages[1] = reply("q1", "BOOM")
+    FakeIMAP.messages[2] = reply("q2", "fine")
+    s = Store([])
+    r = run(s)
+    assert r["ignored"] == 1 and r["answered"] == 1
+    assert s.answers == {"q2": "fine"} and FakeIMAP.seen == {1, 2}
 
 
 def test_hex128_id_roundtrip():

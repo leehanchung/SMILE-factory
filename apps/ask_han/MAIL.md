@@ -15,7 +15,7 @@
 - Out: `store.pending_mail()` gives one email per question, subject `[ask-han:<ref>.<token>] Question for you`. `store.mark_sent(id)` is called only after SMTP accepts the message.
 - Token: first 128 bits of HMAC-SHA256(secret, id), compared in constant time. `<ref>` is the base64url of the opaque id, visible only to the owner.
 - In: UNSEEN messages are fetched with `BODY.PEEK`. A message is accepted only if the From address equals the owner **and** the subject token verifies. Accepted mails are marked `\Seen`. Rejected mail (wrong sender, bad token, oversize, or automatic) is also marked `\Seen` so it cannot fill the 50-message window and starve valid replies behind it; it is never logged or echoed. Messages whose fetch fails are left unseen and retried.
-- Automatic replies are never answers: mail with `Auto-Submitted` other than `no`, `X-Autoreply`/`X-Autorespond`, `Precedence: auto_reply|bulk|junk|list`, or an "Automatic reply"/"Out of office" subject (vacation responders) is ignored.
+- Automatic replies are never answers: mail with `Auto-Submitted` other than `no`, `X-Autoreply`/`X-Autorespond`, `Precedence: auto_reply|bulk|junk|list`, or an "Automatic reply"/"Out of office" subject (vacation responders) is ignored. `X-Auto-Response-Suppress` alone is not a signal (Exchange/Outlook add it to normal mail).
 - Cleaning: first `text/plain` part only (no HTML, no attachments). Text is cut at quoted lines (`>`), `On … wrote:`, `Original Message`, `From:` headers, `-- ` signature delimiters and "Sent from my…", and capped at 4000 chars. Empty results are ignored.
 - `store.answer(id, text)` must be atomic. The first reply wins and later ones are ignored.
 

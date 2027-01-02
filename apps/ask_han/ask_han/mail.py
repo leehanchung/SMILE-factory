@@ -52,7 +52,10 @@ def _is_automatic(msg: email.message.Message) -> bool:
     auto = str(msg.get("Auto-Submitted", "no")).strip().lower()
     if auto != "no":
         return True
-    if msg.get("X-Autoreply") or msg.get("X-Autorespond") or msg.get("X-Auto-Response-Suppress"):
+    # X-Auto-Response-Suppress is deliberately NOT a signal: Exchange/Outlook add it
+    # to ordinary user-written mail. Real Exchange auto-replies are still caught by
+    # Auto-Submitted, Precedence or the "Automatic reply" subject below.
+    if msg.get("X-Autoreply") or msg.get("X-Autorespond"):
         return True
     if str(msg.get("Precedence", "")).strip().lower() in {"auto_reply", "bulk", "junk", "list"}:
         return True
@@ -251,16 +254,29 @@ def _receive(cfg: MailConfig, imap_factory: Callable, store: MailStore) -> tuple
             if typ != "OK" or raw is None:
                 ignored += 1
                 continue
-            msg = email.message_from_bytes(raw, policy=email.policy.default)
-            sender = parseaddr(str(msg.get("From", "")))[1].lower()
-            qid = parse_tag(cfg.secret, str(msg.get("Subject", "")))
-            if sender != owner or qid is None or _is_automatic(msg):
+            try:
+                msg = email.message_from_bytes(raw, policy=email.policy.default)
+                sender = parseaddr(str(msg.get("From", "")))[1].lower()
+                qid = parse_tag(cfg.secret, str(msg.get("Subject", "")))
+                automatic = _is_automatic(msg)
+            except Exception as exc:  # noqa: BLE001 - hostile MIME must not wedge the run
+                log.warning("unparseable message quarantined: %s", type(exc).__name__)
+                ignored += 1
+                imap.store(num, "+FLAGS", "\\Seen")
+                continue
+            if sender != owner or qid is None or automatic:
                 # Mark seen so junk cannot occupy the per-run window forever and
                 # starve valid replies behind it. Never logged or echoed.
                 ignored += 1
                 imap.store(num, "+FLAGS", "\\Seen")
                 continue
-            text = strip_reply(_plain_body(msg))
+            try:
+                text = strip_reply(_plain_body(msg))
+            except Exception as exc:  # noqa: BLE001 - see above
+                log.warning("unreadable body quarantined: %s", type(exc).__name__)
+                ignored += 1
+                imap.store(num, "+FLAGS", "\\Seen")
+                continue
             if text:
                 if store.answer(qid, text):
                     answered += 1
@@ -287,6 +303,14 @@ def run_once(
     cfg.validate()
     if cfg.smtp_port != 465 and smtp_factory is smtplib.SMTP_SSL:
         smtp_factory = smtplib.SMTP
-    sent = _send(cfg, smtp_factory, store.pending_mail(), store)
+    send_error: Exception | None = None
+    sent = 0
+    try:
+        sent = _send(cfg, smtp_factory, store.pending_mail(), store)
+    except Exception as exc:  # noqa: BLE001 - inbound must still run; re-raised below
+        log.warning("outbound mail failed: %s", type(exc).__name__)
+        send_error = exc
     answered, ignored = _receive(cfg, imap_factory, store)
+    if send_error is not None:
+        raise send_error
     return {"sent": sent, "answered": answered, "ignored": ignored}
