@@ -19,12 +19,12 @@
 | **Public Tools (6)** | `start_run`, `ask_han`, `check_answer`, `wait_for_answer`, `feedback`, `get_more_tools` (all accept optional `context`, `run_id`) | Live external smoke + two-IP rate-limit test |
 | **Private Owner Tools (2)** | `list_questions`, `answer_question` (both accept optional `context`, `run_id`; `untrusted_question: true` + human-approval instructions). `feedback` and `get_more_tools` are **not** on the owner server | Configure Han's client (`ssh -T -o BatchMode=yes askowner@<host>`) with per-call approval enforced |
 | **Storage & Analytics** | `ask_han/store.py` (SQLite WAL, `0600`, SHA-256 receipts & IP hashes, atomic limits & first-answer-wins) + `ask_han/analytics.py` (separate `.analytics` WAL DB, `0600`, fail-open queue/writer, scrubber, 7 SQL metrics in `ANALYTICS.md`) | Live DB initialization under `/var/lib/ask-han/` |
-| **Reverse Proxy / TLS** | Site-only Caddy snippet `deploy/caddy/ask-han.caddy` (no global block) + fresh-host reference `deploy/Caddyfile` | Install snippet to `/etc/caddy/conf.d/ask-han.caddy`, ensure `import /etc/caddy/conf.d/*.caddy`, point DNS `A`/`AAAA`/`CAA` (DNS-only, no CDN), issue Let's Encrypt cert |
-| **Forced SSH Stdio** | `deploy/owner-authorized_keys.example` (`restrict,command=...`) + `deploy/sudoers-ask-han-owner` exact-arg rule | Create locked `askowner` user (`/bin/sh`), install Han's SSH key and sudoers rule |
-| **Abuse & Hardening** | App rate limits + wait caps + `deploy/nftables-edge.nft` (`inet ask_han_edge`) + hardened `deploy/systemd/ask-han.service` | Apply DO Cloud Firewall (22 restricted, 80, 443), load `nftables` table; optional `xcaddy` request rate limiting only if abuse warrants it |
-| **Backups & Retention** | `deploy/bin/ask-han-backup.sh` (`sqlite3 .backup` + `integrity_check` + gzip, 14-day keep) + `ask-han-backup.{service,timer}` + `ask-han-purge.{service,timer}` (daily `--days 30`) | Enable timers on droplet, run restore drill, optional encrypted off-host backup sync, optional split question vs. analytics retention CLI |
-| **Email Bridge & Tips** | `ask_han/mail.py`, `ask_han/payments.py`, `deploy/systemd/ask-han-mail.{service,timer}`, `deploy/mail.env.example` (all tested) | **OFF by default.** Enable later only via dedicated mailbox (`/etc/ask-han/mail.env`) and/or `ASK_HAN_TIP_URL` |
-| **Monitoring & Rollback** | `deploy/bin/ask-han-release.sh` (`deploy`/`rollback`/`status`/`prune`, auto-rollback on failed health check), `deploy/preflight.sh`, `deploy/smoke-outside.sh`, `deploy/validate.sh`, systemd journal, Caddy file logs, `nft` counters, SQLite metrics | External uptime/TLS check on `POST /mcp`, systemd `OnFailure=` alerts |
+| **Reverse Proxy / TLS** | Site-only Caddy snippet `infra/caddy/ask-han.caddy` (no global block) + fresh-host reference `infra/Caddyfile` | Install snippet to `/etc/caddy/conf.d/ask-han.caddy`, ensure `import /etc/caddy/conf.d/*.caddy`, point DNS `A`/`AAAA`/`CAA` (DNS-only, no CDN), issue Let's Encrypt cert |
+| **Forced SSH Stdio** | `infra/owner-authorized_keys.example` (`restrict,command=...`) + `infra/sudoers-ask-han-owner` exact-arg rule | Create locked `askowner` user (`/bin/sh`), install Han's SSH key and sudoers rule |
+| **Abuse & Hardening** | App rate limits + wait caps + `infra/nftables-edge.nft` (`inet ask_han_edge`) + hardened `infra/systemd/ask-han.service` | Apply DO Cloud Firewall (22 restricted, 80, 443), load `nftables` table; optional `xcaddy` request rate limiting only if abuse warrants it |
+| **Backups & Retention** | `infra/bin/ask-han-backup.sh` (`sqlite3 .backup` + `integrity_check` + gzip, 14-day keep) + `ask-han-backup.{service,timer}` + `ask-han-purge.{service,timer}` (daily `--days 30`) | Enable timers on droplet, run restore drill, optional encrypted off-host backup sync, optional split question vs. analytics retention CLI |
+| **Email Bridge & Tips** | `ask_han/mail.py`, `ask_han/payments.py`, `infra/systemd/ask-han-mail.{service,timer}`, `infra/mail.env.example` (all tested) | **OFF by default.** Enable later only via dedicated mailbox (`/etc/ask-han/mail.env`) and/or `ASK_HAN_TIP_URL` |
+| **Monitoring & Rollback** | `infra/bin/ask-han-release.sh` (`deploy`/`rollback`/`status`/`prune`, auto-rollback on failed health check), `infra/preflight.sh`, `infra/smoke-outside.sh`, `infra/validate.sh`, systemd journal, Caddy file logs, `nft` counters, SQLite metrics | External uptime/TLS check on `POST /mcp`, systemd `OnFailure=` alerts |
 
 ---
 
@@ -100,7 +100,7 @@ flowchart TB
 
 - **Single process on loopback**: `ask-han serve` runs one `uvicorn` worker bound to `127.0.0.1:8000` (`ask-han.service`). Adding workers would duplicate in-memory `_WaitSlots` counters (`ASK_HAN_MAX_WAITERS=50`, `ASK_HAN_MAX_WAITERS_PER_CLIENT=5`) and increase SQLite write contention.
 - **Stateless Streamable HTTP**: `build_public_app()` serves `/mcp` with `stateless_http=True` and `host_origin_protection=True`. `ASK_HAN_ALLOWED_HOSTS` must contain the bare public hostname (no scheme or port); loopback hosts are always allowed, and browser `Origin` is restricted to `https://<host>` (plus loopback). Requests with no `Origin` (non-browser agents) pass.
-- **Coexistence on an existing droplet**: Use the site-only snippet `deploy/caddy/ask-han.caddy` in `/etc/caddy/conf.d/ask-han.caddy` and `import /etc/caddy/conf.d/*.caddy` from `/etc/caddy/Caddyfile` rather than replacing the host's global Caddyfile. Check the existing global `servers.timeouts` block to ensure no `write` timeout is `< 150s`.
+- **Coexistence on an existing droplet**: Use the site-only snippet `infra/caddy/ask-han.caddy` in `/etc/caddy/conf.d/ask-han.caddy` and `import /etc/caddy/conf.d/*.caddy` from `/etc/caddy/Caddyfile` rather than replacing the host's global Caddyfile. Check the existing global `servers.timeouts` block to ensure no `write` timeout is `< 150s`.
 - **Streaming & proxy fidelity**:
   - Caddy sets `flush_interval -1`, omits `encode` (compression buffers SSE progress chunks), sets `response_header_timeout 150s` (`> 120s` max wait), enforces `request_body { max_size 32KB }`, and returns `404` on all non-`/mcp` paths.
   - `ASK_HAN_TRUST_PROXY=1` with `FORWARDED_ALLOW_IPS=127.0.0.1` instructs `server.py` to read the **last** `X-Forwarded-For` entry. Caddy explicitly sets `header_up X-Forwarded-For {remote_host}` and strips `Forwarded` with **no** `trusted_proxies`.
@@ -134,10 +134,10 @@ flowchart TB
 Defense in depth across five layers:
 
 1. **DO Cloud Firewall** *(planned)*: allow only TCP `22` (restricted to Han's IP/VPN), `80`, and `443`.
-2. **Host `nftables`** (`deploy/nftables-edge.nft`): additive `inet ask_han_edge` table limits new TCP connections on `80`/`443` to `40/s` (burst `80`) per IPv4/IPv6 source and explicitly drops non-loopback traffic to `8000`.
-3. **Caddy Edge** (`deploy/caddy/ask-han.caddy`): `/mcp`-only routing (`404` elsewhere), `32KB` body limit (`413`), header/body/idle timeouts, `16KB` max headers, strict hostname matching.
+2. **Host `nftables`** (`infra/nftables-edge.nft`): additive `inet ask_han_edge` table limits new TCP connections on `80`/`443` to `40/s` (burst `80`) per IPv4/IPv6 source and explicitly drops non-loopback traffic to `8000`.
+3. **Caddy Edge** (`infra/caddy/ask-han.caddy`): `/mcp`-only routing (`404` elsewhere), `32KB` body limit (`413`), header/body/idle timeouts, `16KB` max headers, strict hostname matching.
 4. **Application Layer** (`ask_han/server.py`, `ask_han/store.py`): Host/Origin DNS-rebinding guard; input validation (`<=2000` char question, `<=10000` char answer, no NUL bytes); transactional caps (`200` global pending, `100/hr` global, `10` pending/client, `5/hr`/client); in-process wait caps (`50` global, `5`/client).
-5. **systemd Sandbox** (`deploy/systemd/ask-han.service`): `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `IPAddressDeny=any` + `IPAddressAllow=localhost`, `ReadWritePaths=/var/lib/ask-han`, `MemoryMax=512M`, `TasksMax=256`, `LimitNOFILE=4096`.
+5. **systemd Sandbox** (`infra/systemd/ask-han.service`): `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `IPAddressDeny=any` + `IPAddressAllow=localhost`, `ReadWritePaths=/var/lib/ask-han`, `MemoryMax=512M`, `TasksMax=256`, `LimitNOFILE=4096`.
 
 **Residual risks**:
 - Distributed/rotating IPs can still saturate the global `200`-pending / `100/hr` inbox caps; pending slots free only when answered or purged with `--include-pending`.
@@ -146,10 +146,10 @@ Defense in depth across five layers:
 
 ### 5. Retention & Backups
 
-- **Purge** (`deploy/systemd/ask-han-purge.{service,timer}`, daily `03:17` + up to 10m jitter): runs `ask-han --db /var/lib/ask-han/ask_han.sqlite3 purge --days 30`.
+- **Purge** (`infra/systemd/ask-han-purge.{service,timer}`, daily `03:17` + up to 10m jitter): runs `ask-han --db /var/lib/ask-han/ask_han.sqlite3 purge --days 30`.
   - Deletes **answered** questions older than 30 days (unanswered rows are preserved unless `--include-pending` is added) and runs `PRAGMA wal_checkpoint(TRUNCATE)`.
   - Deletes analytics events older than `math.ceil(days)` whole days (fractional `--days` rounds up, never down to `0`).
-- **Backups** (`deploy/systemd/ask-han-backup.{service,timer}`, nightly `02:41` + up to 10m jitter, `deploy/bin/ask-han-backup.sh`):
+- **Backups** (`infra/systemd/ask-han-backup.{service,timer}`, nightly `02:41` + up to 10m jitter, `infra/bin/ask-han-backup.sh`):
   - Uses online `sqlite3 ".backup"` (safe under live WAL writers; never `cp`), validates each snapshot with `PRAGMA integrity_check`, gzips to `/var/backups/ask-han/` (`0700`), backs up both questions and `.analytics`, and prunes backups older than `BACKUP_KEEP_DAYS=14`.
   - **Invariant**: `BACKUP_KEEP_DAYS` (14) `<=` purge window (30) so deleted questions do not persist indefinitely in backups.
 - **Known limits**: Deleted rows can remain in free SQLite pages until a `VACUUM`; question and analytics retention share one `--days` parameter in the CLI; backups contain plaintext questions and must only be copied off-host to encrypted storage.
@@ -165,16 +165,16 @@ Both integrations are implemented and unit-tested, and **remain disabled at laun
 
 ### Local / CI Gates (Implemented in Repo)
 - [ ] Unit & integration suite passes: `make check` (`ruff` lint/format + `pytest` across `tests/test_server.py`, `tests/test_analytics.py`, `tests/test_mail.py`, `tests/test_payments.py`).
-- [ ] Static deployment template checks pass: `deploy/validate.sh` (bash syntax, systemd unit CLI/env contract, SQLite WAL backup + restore integrity).
+- [ ] Static deployment template checks pass: `infra/validate.sh` (bash syntax, systemd unit CLI/env contract, SQLite WAL backup + restore integrity).
 
 ### Pre-Launch Droplet Gates (Planned)
 - [ ] **DNS & TLS**: `A`/`AAAA` (DNS-only, no CDN) + `CAA` (`letsencrypt.org`) for `ask.<domain>`; Caddy obtains valid cert without disrupting existing sites on the droplet.
-- [ ] **Host isolation**: DO Cloud Firewall allows only 22 (restricted), 80, 443; `nft -c -f deploy/nftables-edge.nft` passes and loads cleanly; `ss -ltnp` confirms `:8000` binds `127.0.0.1` only.
+- [ ] **Host isolation**: DO Cloud Firewall allows only 22 (restricted), 80, 443; `nft -c -f infra/nftables-edge.nft` passes and loads cleanly; `ss -ltnp` confirms `:8000` binds `127.0.0.1` only.
 - [ ] **Runtime & secrets**: `/opt/ask-han/current` root-owned; `ask-han.env` (`0640 root:ask-han`) sets exact `ASK_HAN_ALLOWED_HOSTS` and `ASK_HAN_TRUST_PROXY=1`; `ASK_HAN_TIP_URL` unset; `ask-han-mail.timer` disabled; no `/etc/ask-han/mail.env`.
-- [ ] **Outside-in smoke**: `deploy/smoke-outside.sh ask.<domain>` passes all 8 checks (DNS/TLS, HTTP->HTTPS, `/` 404, MCP `initialize`, 32 KB -> 413, forged `Host`, port 8000 closed, spoofed `XFF`).
+- [ ] **Outside-in smoke**: `infra/smoke-outside.sh ask.<domain>` passes all 8 checks (DNS/TLS, HTTP->HTTPS, `/` 404, MCP `initialize`, 32 KB -> 413, forged `Host`, port 8000 closed, spoofed `XFF`).
 - [ ] **End-to-end & IP limit proof**: Submit a real question via MCP, inspect/answer via `ssh -T askowner@ask.<domain>` with human approval, retrieve via `wait_for_answer`/`check_answer`, verify 6th question/hour from IP A hits `rate_limited` while IP B succeeds, then clean up test rows.
 - [ ] **Backup, restore & purge drill**: Run `ask-han-backup.service`, restore both `.sqlite3.gz` files into a temp dir and verify `PRAGMA integrity_check = ok`, enable `ask-han-backup.timer` and `ask-han-purge.timer`, confirm `ask-han-purge.service` runs cleanly.
-- [ ] **Rollback rehearsal**: Confirm `/opt/ask-han/current/deploy/bin/ask-han-release.sh rollback` restores the prior release and passes loopback health checks in seconds.
+- [ ] **Rollback rehearsal**: Confirm `/opt/ask-han/current/infra/bin/ask-han-release.sh rollback` restores the prior release and passes loopback health checks in seconds.
 
 ---
 
@@ -197,8 +197,8 @@ Both integrations are implemented and unit-tested, and **remain disabled at laun
 ## Rollback & Failure Recovery
 
 ### Atomic Release & Code Rollback
-- **Layout & Deploy**: Use `deploy/bin/ask-han-release.sh deploy <source-dir> [release-id]` to stage an immutable release under `/opt/ask-han/releases/<release-id>/`, build its `.venv` with `uv sync --frozen --no-dev --no-python-downloads --python /usr/bin/python3`, enforce `0755`/`0644` permissions, verify the `ask-han` CLI, atomically repoint `/opt/ask-han/current` (recording `/opt/ask-han/previous`), sync core systemd units, restart `ask-han.service`, and probe loopback `/mcp` health (auto-rolling back to the prior release and preserving the prior known-good `previous` pointer on failure). All systemd units, `sudoers`, and `authorized_keys` target `/opt/ask-han/current`.
-- **Rollback & Lifecycle**: Run `/opt/ask-han/current/deploy/bin/ask-han-release.sh rollback` (restores `/opt/ask-han/previous` only—never falls back to the newest directory—or fails safely if no prior known-good pointer exists) or `rollback <release-id>` (from `status`), then verify with `deploy/smoke-outside.sh`. Use `prune --keep N` to clean older releases while preserving `current` and `previous`.
+- **Layout & Deploy**: Use `infra/bin/ask-han-release.sh deploy <source-dir> [release-id]` to stage an immutable release under `/opt/ask-han/releases/<release-id>/`, build its `.venv` with `uv sync --frozen --no-dev --no-python-downloads --python /usr/bin/python3`, enforce `0755`/`0644` permissions, verify the `ask-han` CLI, atomically repoint `/opt/ask-han/current` (recording `/opt/ask-han/previous`), sync core systemd units, restart `ask-han.service`, and probe loopback `/mcp` health (auto-rolling back to the prior release and preserving the prior known-good `previous` pointer on failure). All systemd units, `sudoers`, and `authorized_keys` target `/opt/ask-han/current`.
+- **Rollback & Lifecycle**: Run `/opt/ask-han/current/infra/bin/ask-han-release.sh rollback` (restores `/opt/ask-han/previous` only—never falls back to the newest directory—or fails safely if no prior known-good pointer exists) or `rollback <release-id>` (from `status`), then verify with `infra/smoke-outside.sh`. Use `prune --keep N` to clean older releases while preserving `current` and `previous`.
 - **Schema rule**: Keep SQLite schema changes strictly additive/backward-compatible so rolling back code never requires downgrading the database.
 
 ### Caddy Isolation & Emergency Kill Switch

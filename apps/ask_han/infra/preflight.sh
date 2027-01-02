@@ -10,10 +10,10 @@
 #   - Reads and prints NO secret values (never prints .env contents, keys, or DB data).
 #
 # Usage:
-#   deploy/preflight.sh [--host ask.example.com] [--app-port 8000] [--python /usr/bin/python3] \
+#   infra/preflight.sh [--host ask.example.com] [--app-port 8000] [--python /usr/bin/python3] \
 #                       [--caddyfile /etc/caddy/Caddyfile] [--strict]
 # Or remotely from a workstation:
-#   ssh root@droplet 'bash -s -- --host ask.example.com' < apps/ask_han/deploy/preflight.sh
+#   ssh root@droplet 'bash -s -- --host ask.example.com' < apps/ask_han/infra/preflight.sh
 set -uo pipefail
 
 TARGET_HOST=""

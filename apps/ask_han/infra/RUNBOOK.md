@@ -33,12 +33,12 @@ Templates only; replace `ask.example.com` with a hostname on a domain you contro
 
 ## 1. Host preflight (repeatable, read-only, no secrets)
 
-Run `deploy/preflight.sh` **before** changing anything on the Droplet (and again before future upgrades). It creates/modifies nothing, touches no services, and never prints secret values.
+Run `infra/preflight.sh` **before** changing anything on the Droplet (and again before future upgrades). It creates/modifies nothing, touches no services, and never prints secret values.
 
 From your workstation (no files copied to the Droplet yet):
 
 ```bash
-ssh root@YOUR_DROPLET 'bash -s -- --host ask.example.com --app-port 8000' < apps/ask_han/deploy/preflight.sh
+ssh root@YOUR_DROPLET 'bash -s -- --host ask.example.com --app-port 8000' < apps/ask_han/infra/preflight.sh
 ```
 
 What preflight checks:
@@ -82,7 +82,7 @@ uv --version
 
 ### 3.2 Stage source from your workstation FIRST
 
-Always copy the app source to a staging directory on the Droplet **before** running `install` commands that reference `deploy/...` files:
+Always copy the app source to a staging directory on the Droplet **before** running `install` commands that reference `infra/...` files:
 
 ```bash
 # Run from your workstation inside the repo root:
@@ -96,7 +96,7 @@ rsync -a --delete \
 
 ```bash
 # 1. Create the unprivileged ask-han system user from the staged sysusers definition
-install -m 0644 -o root -g root /tmp/ask-han-src/deploy/systemd/ask-han.sysusers /etc/sysusers.d/ask-han.conf
+install -m 0644 -o root -g root /tmp/ask-han-src/infra/systemd/ask-han.sysusers /etc/sysusers.d/ask-han.conf
 systemd-sysusers
 
 # 2. Create directories with explicit ownership and permissions
@@ -107,13 +107,13 @@ install -d -m 0750 -o caddy -g adm /var/log/caddy
 
 # 3. Stage clean release, run `uv sync --frozen --no-dev --no-python-downloads`, normalize perms,
 #    verify CLI execution as `ask-han`, and flip /opt/ask-han/current atomically
-bash /tmp/ask-han-src/deploy/bin/ask-han-release.sh deploy /tmp/ask-han-src
+bash /tmp/ask-han-src/infra/bin/ask-han-release.sh deploy /tmp/ask-han-src
 
 # 4. Remove temporary staging directory
 rm -rf /tmp/ask-han-src
 
 # 5. Confirm active symlink and execution as ask-han
-/opt/ask-han/current/deploy/bin/ask-han-release.sh status
+/opt/ask-han/current/infra/bin/ask-han-release.sh status
 sudo -n -u ask-han /opt/ask-han/current/.venv/bin/ask-han --help
 ```
 
@@ -121,16 +121,16 @@ sudo -n -u ask-han /opt/ask-han/current/.venv/bin/ask-han --help
 
 ## 4. Public service (loopback only; mail & payments disabled)
 
-Run as root on the Droplet. All paths use `/opt/ask-han/current/deploy/...`:
+Run as root on the Droplet. All paths use `/opt/ask-han/current/infra/...`:
 
 ```bash
 # Create env file only if it does not already exist (never clobber on re-runs)
 if [ ! -f /etc/ask-han/ask-han.env ]; then
-  install -m 0640 -o root -g ask-han /opt/ask-han/current/deploy/ask-han.env.example /etc/ask-han/ask-han.env
+  install -m 0640 -o root -g ask-han /opt/ask-han/current/infra/ask-han.env.example /etc/ask-han/ask-han.env
 fi
 $EDITOR /etc/ask-han/ask-han.env   # set ASK_HAN_ALLOWED_HOSTS=REAL_HOST; leave ASK_HAN_TIP_URL commented out
 
-install -m 0644 -o root -g root /opt/ask-han/current/deploy/systemd/ask-han.service /etc/systemd/system/ask-han.service
+install -m 0644 -o root -g root /opt/ask-han/current/infra/systemd/ask-han.service /etc/systemd/system/ask-han.service
 systemctl daemon-reload
 systemctl enable --now ask-han.service
 journalctl -u ask-han -n 30 --no-pager
@@ -160,7 +160,7 @@ REAL_HOST="ask.example.com"   # replace with your actual hostname
 
 install -d -m 0755 -o root -g root /etc/caddy/conf.d
 sed "s/ask\.example\.com/${REAL_HOST}/g" \
-  /opt/ask-han/current/deploy/caddy/ask-han.caddy \
+  /opt/ask-han/current/infra/caddy/ask-han.caddy \
   > /etc/caddy/conf.d/ask-han.caddy
 chown root:root /etc/caddy/conf.d/ask-han.caddy
 chmod 0644 /etc/caddy/conf.d/ask-han.caddy
@@ -177,7 +177,7 @@ if [ -f /etc/caddy/Caddyfile ]; then
   fi
 else
   # Fresh Droplet with no existing Caddyfile only:
-  install -m 0644 -o root -g root /opt/ask-han/current/deploy/Caddyfile /etc/caddy/Caddyfile
+  install -m 0644 -o root -g root /opt/ask-han/current/infra/Caddyfile /etc/caddy/Caddyfile
   $EDITOR /etc/caddy/Caddyfile   # set your ACME email
 fi
 ```
@@ -207,13 +207,13 @@ passwd -l askowner
 install -d -m 0700 -o askowner -g askowner /home/askowner/.ssh
 if [ ! -f /home/askowner/.ssh/authorized_keys ]; then
   install -m 0600 -o askowner -g askowner \
-    /opt/ask-han/current/deploy/owner-authorized_keys.example \
+    /opt/ask-han/current/infra/owner-authorized_keys.example \
     /home/askowner/.ssh/authorized_keys
 fi
 $EDITOR /home/askowner/.ssh/authorized_keys   # replace placeholder with your real SSH public key
 
 install -m 0440 -o root -g root \
-  /opt/ask-han/current/deploy/sudoers-ask-han-owner \
+  /opt/ask-han/current/infra/sudoers-ask-han-owner \
   /etc/sudoers.d/ask-han-owner
 visudo -cf /etc/sudoers.d/ask-han-owner
 ```
@@ -243,10 +243,10 @@ Test from your workstation: `ssh -T askowner@ask.example.com </dev/null` should 
 
 ```bash
 install -m 0644 -o root -g root \
-  /opt/ask-han/current/deploy/systemd/ask-han-backup.service \
-  /opt/ask-han/current/deploy/systemd/ask-han-backup.timer \
-  /opt/ask-han/current/deploy/systemd/ask-han-purge.service \
-  /opt/ask-han/current/deploy/systemd/ask-han-purge.timer \
+  /opt/ask-han/current/infra/systemd/ask-han-backup.service \
+  /opt/ask-han/current/infra/systemd/ask-han-backup.timer \
+  /opt/ask-han/current/infra/systemd/ask-han-purge.service \
+  /opt/ask-han/current/infra/systemd/ask-han-purge.timer \
   /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now ask-han-backup.timer ask-han-purge.timer
@@ -256,7 +256,7 @@ systemctl start ask-han-backup.service
 ls -la /var/backups/ask-han
 ```
 
-- **Backup**: `/opt/ask-han/current/deploy/bin/ask-han-backup.sh` runs `sqlite3 .backup` (consistent under WAL with a live writer), verifies `PRAGMA integrity_check`, gzips with `0600` permissions inside `0700` `/var/backups/ask-han`, backs up both `ask_han.sqlite3` and `ask_han.sqlite3.analytics`, and prunes files older than `BACKUP_KEEP_DAYS=14`. Never `cp` live SQLite files.
+- **Backup**: `/opt/ask-han/current/infra/bin/ask-han-backup.sh` runs `sqlite3 .backup` (consistent under WAL with a live writer), verifies `PRAGMA integrity_check`, gzips with `0600` permissions inside `0700` `/var/backups/ask-han`, backs up both `ask_han.sqlite3` and `ask_han.sqlite3.analytics`, and prunes files older than `BACKUP_KEEP_DAYS=14`. Never `cp` live SQLite files.
 - **Restore**: stop `ask-han.service`, `gunzip -c /var/backups/ask-han/questions-<stamp>.sqlite3.gz > /var/lib/ask-han/ask_han.sqlite3`, remove stale `-wal`/`-shm` files, `chown ask-han:ask-han /var/lib/ask-han/ask_han.sqlite3`, `chmod 600 /var/lib/ask-han/ask_han.sqlite3`, start `ask-han.service`. Always test restore into a temp directory first.
 - **Retention**: `ask-han purge --days 30` runs daily at 03:17 UTC (+ up to 10 min jitter). In the current code (`ask_han/server.py`), it deletes answered questions older than `30` days **and** analytics events older than `math.ceil(days)` days. Add `--include-pending` to `ask-han-purge.service` if unanswered questions should also expire. Keep `BACKUP_KEEP_DAYS` (`14`) `<=` purge `--days` (`30`) so deleted questions do not outlive the purge window in backups.
 - Backups hold plaintext questions; copy off-host only to encrypted storage you control.
@@ -269,7 +269,7 @@ ls -la /var/backups/ask-han
 
 1. Run read-only preflight first:
    ```bash
-   ssh root@YOUR_DROPLET 'bash -s -- --host ask.example.com' < apps/ask_han/deploy/preflight.sh
+   ssh root@YOUR_DROPLET 'bash -s -- --host ask.example.com' < apps/ask_han/infra/preflight.sh
    ```
 2. Optional safety snapshot before any schema/major change:
    ```bash
@@ -285,27 +285,27 @@ ls -la /var/backups/ask-han
 4. Build, verify as `ask-han`, switch `/opt/ask-han/current`, restart `ask-han.service`, and verify loopback MCP health (auto-rolls back to `previous` if the health check fails):
    ```bash
    ssh root@YOUR_DROPLET '
-     bash /tmp/ask-han-src/deploy/bin/ask-han-release.sh deploy /tmp/ask-han-src &&
+     bash /tmp/ask-han-src/infra/bin/ask-han-release.sh deploy /tmp/ask-han-src &&
      rm -rf /tmp/ask-han-src &&
-     /opt/ask-han/current/deploy/bin/ask-han-release.sh prune --keep 5
+     /opt/ask-han/current/infra/bin/ask-han-release.sh prune --keep 5
    '
    ```
-   If `deploy/caddy/ask-han.caddy` changed in the release, diff it against `/etc/caddy/conf.d/ask-han.caddy`, update only that site file, and run `caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`.
-5. Run outside smoke check: `apps/ask_han/deploy/smoke-outside.sh REAL_HOST`.
+   If `infra/caddy/ask-han.caddy` changed in the release, diff it against `/etc/caddy/conf.d/ask-han.caddy`, update only that site file, and run `caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`.
+5. Run outside smoke check: `apps/ask_han/infra/smoke-outside.sh REAL_HOST`.
 
 ### Rollback
 
 One-command rollback to the previous release (flips `/opt/ask-han/current` back to `/opt/ask-han/previous`, syncs core units if needed, restarts `ask-han.service`, and verifies loopback health):
 
 ```bash
-ssh root@YOUR_DROPLET '/opt/ask-han/current/deploy/bin/ask-han-release.sh rollback'
+ssh root@YOUR_DROPLET '/opt/ask-han/current/infra/bin/ask-han-release.sh rollback'
 ```
 
 Or roll back to a specific earlier release ID shown by `status`:
 
 ```bash
-ssh root@YOUR_DROPLET '/opt/ask-han/current/deploy/bin/ask-han-release.sh status'
-ssh root@YOUR_DROPLET '/opt/ask-han/current/deploy/bin/ask-han-release.sh rollback <release-id>'
+ssh root@YOUR_DROPLET '/opt/ask-han/current/infra/bin/ask-han-release.sh status'
+ssh root@YOUR_DROPLET '/opt/ask-han/current/infra/bin/ask-han-release.sh rollback <release-id>'
 ```
 
 Note: SQLite data in `/var/lib/ask-han/` is untouched by code rollback. If an upgrade ever introduced an incompatible schema change, stop `ask-han.service`, restore the pre-upgrade backup from `/var/backups/ask-han/`, then roll back the release.
@@ -319,11 +319,11 @@ Both **email bridge** and **payments/tip link** stay **disabled by default**. On
 ### Optional email bridge (isolated secrets)
 
 ```bash
-install -m 0600 -o root -g root /opt/ask-han/current/deploy/mail.env.example /etc/ask-han/mail.env
+install -m 0600 -o root -g root /opt/ask-han/current/infra/mail.env.example /etc/ask-han/mail.env
 $EDITOR /etc/ask-han/mail.env   # dedicated mailbox only, see ../MAIL.md
 install -m 0644 -o root -g root \
-  /opt/ask-han/current/deploy/systemd/ask-han-mail.service \
-  /opt/ask-han/current/deploy/systemd/ask-han-mail.timer \
+  /opt/ask-han/current/infra/systemd/ask-han-mail.service \
+  /opt/ask-han/current/infra/systemd/ask-han-mail.timer \
   /etc/systemd/system/
 systemctl daemon-reload
 systemctl start ask-han-mail.service && journalctl -u ask-han-mail -n 20 --no-pager   # one manual pass first
@@ -343,11 +343,11 @@ Disabled by default (`ASK_HAN_TIP_URL` unset). To enable later, add a valid `htt
 The app caps per-client (`5/h`, `10` pending), global (`100/h`, `200` pending), and concurrent waits (`50` total, `5/client`). Add edge protection without clobbering existing Droplet firewall rules:
 
 1. **DigitalOcean Cloud Firewall**: attach a firewall allowing inbound TCP `22` (restricted to your admin IP/CIDR), `80`, and `443` only. Never expose port `8000`.
-2. **Additive nftables flood guard**: `/opt/ask-han/current/deploy/nftables-edge.nft` defines its own `table inet ask_han_edge` (touches no other tables/rules) with a per-source new-connection rate limit on `80`/`443` and an explicit non-loopback drop on `8000`:
+2. **Additive nftables flood guard**: `/opt/ask-han/current/infra/nftables-edge.nft` defines its own `table inet ask_han_edge` (touches no other tables/rules) with a per-source new-connection rate limit on `80`/`443` and an explicit non-loopback drop on `8000`:
    ```bash
-   nft -c -f /opt/ask-han/current/deploy/nftables-edge.nft
+   nft -c -f /opt/ask-han/current/infra/nftables-edge.nft
    install -d -m 0755 /etc/nftables.d
-   install -m 0644 /opt/ask-han/current/deploy/nftables-edge.nft /etc/nftables.d/ask-han-edge.nft
+   install -m 0644 /opt/ask-han/current/infra/nftables-edge.nft /etc/nftables.d/ask-han-edge.nft
    # Add `include "/etc/nftables.d/*.nft"` to /etc/nftables.conf if not already present, then:
    systemctl reload nftables
    nft list table inet ask_han_edge
@@ -365,7 +365,7 @@ The app caps per-client (`5/h`, `10` pending), global (`100/h`, `200` pending), 
 From a machine that is **not** the Droplet:
 
 ```bash
-apps/ask_han/deploy/smoke-outside.sh REAL_HOST
+apps/ask_han/infra/smoke-outside.sh REAL_HOST
 ```
 
 It checks (read-only, creates no questions): DNS resolution, valid TLS cert, HTTP -> HTTPS redirect, `/` returns `404`, MCP `initialize` returns `serverInfo` through Caddy, `> 32KB` body returns `413`, forged `Host` gets no MCP answer, backend port `8000` is closed externally, and spoofed `X-Forwarded-For` still returns `200`.
@@ -389,12 +389,12 @@ Manual end-to-end check (creates one real test question):
 
 ## Validation scope and known gaps
 
-- **Validated locally (without touching host state)** via `apps/ask_han/deploy/validate.sh`:
-  - Shell syntax (`bash -n`) and static analysis (`shellcheck -S warning`) on all scripts in `deploy/`.
-  - Systemd unit structure, CLI flag/subcommand contracts against `ask_han/server.py`, env-var coverage against `ask_han/*.py`, sudoers syntax (`visudo -cf`), exact path agreement across systemd/sudoers/`authorized_keys`, RUNBOOK `deploy/` path existence, and default-disabled mail/payments checks.
+- **Validated locally (without touching host state)** via `apps/ask_han/infra/validate.sh`:
+  - Shell syntax (`bash -n`) and static analysis (`shellcheck -S warning`) on all scripts in `infra/`.
+  - Systemd unit structure, CLI flag/subcommand contracts against `ask_han/server.py`, env-var coverage against `ask_han/*.py`, sudoers syntax (`visudo -cf`), exact path agreement across systemd/sudoers/`authorized_keys`, RUNBOOK `infra/` path existence, and default-disabled mail/payments checks.
   - Site-only Caddy snippet non-clobber check (verifies no global block and preserves an existing multi-site Caddyfile byte-for-byte).
-  - Read-only `deploy/preflight.sh` tested against synthetic host fixtures (clean Ubuntu+Caddy, port 8000 conflict, port 443 nginx conflict, existing loopback `ask-han` repeatability, Python <3.11, global Caddy `write` timeout warning, and zero secret leakage).
-  - Clean release staging (`uv sync --frozen --no-dev --offline`), upgrade, atomic `current`/`previous` cutover, rollback, prune, and permission checks via `deploy/bin/ask-han-release.sh` in an isolated temp root.
+  - Read-only `infra/preflight.sh` tested against synthetic host fixtures (clean Ubuntu+Caddy, port 8000 conflict, port 443 nginx conflict, existing loopback `ask-han` repeatability, Python <3.11, global Caddy `write` timeout warning, and zero secret leakage).
+  - Clean release staging (`uv sync --frozen --no-dev --offline`), upgrade, atomic `current`/`previous` cutover, rollback, prune, and permission checks via `infra/bin/ask-han-release.sh` in an isolated temp root.
   - Consistent online SQLite backup (`ask-han-backup.sh`) + restore + `PRAGMA integrity_check` + `0700`/`0600` permissions for both `questions` and `.analytics` databases.
 - **Not executed against a live DigitalOcean Droplet**:
   - Live Caddy ACME/TLS issuance, live `systemd` unit activation/hardening, live `nftables` kernel ruleset load, and live SSH `askowner` login must be verified during real rollout using Sections 1, 5, 6, 10, and 11.

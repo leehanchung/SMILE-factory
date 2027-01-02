@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Outside-in smoke checks. Run from a machine that is NOT the VM:
-#   deploy/smoke-outside.sh ask.example.com [backend-port]
+#   infra/smoke-outside.sh ask.example.com [backend-port]
 # Read-only: sends `initialize` only. It never calls ask_han, so no question is stored.
 set -uo pipefail
 host="${1:?usage: smoke-outside.sh HOSTNAME [BACKEND_PORT]}"

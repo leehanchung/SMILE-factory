@@ -2,7 +2,7 @@
 #
 # WARNING: On an existing Droplet that already hosts other sites, DO NOT overwrite
 # /etc/caddy/Caddyfile with this file! Instead:
-#   1. Install the site-only snippet `deploy/caddy/ask-han.caddy` into `/etc/caddy/conf.d/ask-han.caddy`
+#   1. Install the site-only snippet `infra/caddy/ask-han.caddy` into `/etc/caddy/conf.d/ask-han.caddy`
 #   2. Append `import /etc/caddy/conf.d/*.caddy` to your existing `/etc/caddy/Caddyfile`
 #      (if it does not already import that directory).
 #   3. Review the global timeout recommendations below against your existing global block.

@@ -137,7 +137,7 @@ sync_installed_units() {
 		return 0
 	fi
 	for unit in ask-han.service ask-han-backup.service ask-han-backup.timer ask-han-purge.service ask-han-purge.timer; do
-		src="$rel_dir/deploy/systemd/$unit"
+		src="$rel_dir/infra/systemd/$unit"
 		dst="$SYSTEMD_UNIT_DIR/$unit"
 		if [ -f "$src" ] && [ -f "$dst" ] && ! cmp -s "$src" "$dst"; then
 			log "updating installed systemd unit $dst"
@@ -257,7 +257,7 @@ cmd_deploy() {
 
 	# Enforce clean read-only permissions for service user ask-han.
 	chmod -R u=rwX,go=rX,go-w "$rel_dir"
-	for f in "$rel_dir"/deploy/bin/*.sh "$rel_dir"/deploy/preflight.sh "$rel_dir"/deploy/smoke-outside.sh "$rel_dir"/deploy/validate.sh; do
+	for f in "$rel_dir"/infra/bin/*.sh "$rel_dir"/infra/preflight.sh "$rel_dir"/infra/smoke-outside.sh "$rel_dir"/infra/validate.sh; do
 		[ -f "$f" ] && chmod 0755 "$f"
 	done
 	if [ "$(id -u)" -eq 0 ]; then

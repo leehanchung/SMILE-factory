@@ -7,7 +7,7 @@ User=ask-han
 Group=ask-han
 WorkingDirectory=/opt/ask-han/current
 Environment=ASK_HAN_DB=/var/lib/ask-han/ask_han.sqlite3 BACKUP_DIR=/var/backups/ask-han BACKUP_KEEP_DAYS=14
-ExecStart=/opt/ask-han/current/deploy/bin/ask-han-backup.sh
+ExecStart=/opt/ask-han/current/infra/bin/ask-han-backup.sh
 UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict

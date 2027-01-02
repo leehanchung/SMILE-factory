@@ -1,5 +1,5 @@
 # Additive flood guard in its OWN table: touches no other rules and opens no ports. Pair it with the
-# cloud firewall allowing only 22/80/443. Check without applying:  nft -c -f deploy/nftables-edge.nft
+# cloud firewall allowing only 22/80/443. Check without applying:  nft -c -f infra/nftables-edge.nft
 # Load: copy to /etc/nftables.d/ and `include` it from /etc/nftables.conf, then systemctl reload nftables.
 table inet ask_han_edge {
 	set flood4 { type ipv4_addr; flags dynamic; timeout 5m; size 65535; }

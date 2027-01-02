@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Local validation of deploy/ (no network, no root, touches nothing outside a temp dir).
-# Run from apps/ask_han:  deploy/validate.sh
+# Local validation of infra/ (no network, no root, touches nothing outside a temp dir).
+# Run from apps/ask_han:  infra/validate.sh
 # Uses tools when installed (shellcheck, caddy, nft, visudo, systemd-analyze, uv, sqlite3);
 # reports SKIP only when an optional host-only tool is absent.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
-d=deploy
+d=infra
 fail=0
 ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -130,13 +130,13 @@ chk("response_header_timeout 150s" in site_nocomment, "caddy/ask-han.caddy respo
 chk(not re.search(r"^\s*encode\b", site_nocomment, re.M), "caddy/ask-han.caddy does not enable encode")
 chk(not re.search(r"^\s*trusted_proxies\b", site_nocomment, re.M), "caddy/ask-han.caddy does not set trusted_proxies")
 
-# Check reference deploy/Caddyfile imports conf.d/*.caddy and does not hardcode a site block
+# Check reference infra/Caddyfile imports conf.d/*.caddy and does not hardcode a site block
 ref_caddy = (d / "Caddyfile").read_text()
-chk("import /etc/caddy/conf.d/*.caddy" in ref_caddy, "deploy/Caddyfile imports /etc/caddy/conf.d/*.caddy")
+chk("import /etc/caddy/conf.d/*.caddy" in ref_caddy, "infra/Caddyfile imports /etc/caddy/conf.d/*.caddy")
 
-# Check all deploy/ paths referenced in RUNBOOK.md exist
+# Check all infra/ paths referenced in RUNBOOK.md exist
 runbook = (d / "RUNBOOK.md").read_text()
-refs = sorted(set(re.findall(r"(?<![A-Za-z0-9_.-])deploy/[A-Za-z0-9_./-]+", runbook)))
+refs = sorted(set(re.findall(r"(?<![A-Za-z0-9_.-])infra/[A-Za-z0-9_./-]+", runbook)))
 for ref in refs:
     if ref.endswith("/") or "*" in ref or "{" in ref or "..." in ref:
         continue

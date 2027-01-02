@@ -7,7 +7,7 @@ MCP server that lets an agent ask Han (a human) a question and get a human answe
 - Both share one SQLite file, so the owner server must point at the same `ASK_HAN_DB` as the HTTP server.
 - Optional (off by default): [email bridge](MAIL.md) (answer by replying to an email) and [tip link](PAYMENTS.md) (Stripe Payment Link shown after an answer).
 - [Analytics](ANALYTICS.md): what is recorded, and what never is.
-- [Architecture](docs/ARCHITECTURE.md) and [deployment runbook](deploy/RUNBOOK.md): single-droplet production design (Caddy TLS, forced SSH stdio, backups, monitoring, rollback).
+- [Architecture](docs/ARCHITECTURE.md) and [deployment runbook](infra/RUNBOOK.md): single-droplet production design (Caddy TLS, forced SSH stdio, backups, monitoring, rollback).
 
 Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
@@ -69,7 +69,7 @@ Claude Code (`~/.claude.json` or `.mcp.json`):
 }
 ```
 
-The `--db` flag goes before the subcommand. The HTTP server must use the same file: `ASK_HAN_DB=/Users/han/.ask_han/ask_han.sqlite3 uv run ask-han serve`. For remote single-droplet deployment over forced SSH stdio (`ssh -T`), see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [deploy/RUNBOOK.md](deploy/RUNBOOK.md).
+The `--db` flag goes before the subcommand. The HTTP server must use the same file: `ASK_HAN_DB=/Users/han/.ask_han/ask_han.sqlite3 uv run ask-han serve`. For remote single-droplet deployment over forced SSH stdio (`ssh -T`), see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [infra/RUNBOOK.md](infra/RUNBOOK.md).
 
 ### Owner tools and prompt injection
 
