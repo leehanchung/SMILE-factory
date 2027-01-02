@@ -1,0 +1,51 @@
+[Unit]
+Description=ask-han public MCP server (loopback, single process)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ask-han
+Group=ask-han
+WorkingDirectory=/opt/ask-han/current
+# ONE process only: wait-slot counters are per process (README risk 1). Never add workers.
+ExecStart=/opt/ask-han/current/.venv/bin/ask-han --db /var/lib/ask-han/ask_han.sqlite3 serve --host 127.0.0.1 --port 8000
+EnvironmentFile=/etc/ask-han/ask-han.env
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+StateDirectory=ask-han
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+
+# Hardening. The app only listens on loopback and makes no outbound calls.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+IPAddressDeny=any
+IPAddressAllow=localhost
+ReadWritePaths=/var/lib/ask-han
+LimitNOFILE=4096
+TasksMax=256
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the ask-han email bridge every 2 minutes (optional)
+
+[Timer]
+OnBootSec=2min
+# Measured from the previous run's end, so runs cannot stack.
+OnUnitInactiveSec=2min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

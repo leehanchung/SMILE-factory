@@ -1,0 +1,6 @@
+# /etc/sudoers.d/ask-han-owner  (root:root mode 0440; check with: visudo -cf <file>)
+# Lets the SSH-only login `askowner` run the owner stdio server as the service user, on the same DB.
+# sudo matches arguments exactly, so this cannot run anything else.
+# /opt/ask-han and /opt/ask-han/current must stay root-owned and non-writable by non-root users.
+askowner ALL=(ask-han) NOPASSWD: /opt/ask-han/current/.venv/bin/ask-han --db /var/lib/ask-han/ask_han.sqlite3 owner
+Defaults:askowner !lecture

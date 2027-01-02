@@ -1,0 +1,21 @@
+[Unit]
+Description=ask-han consistent SQLite backup (questions DB and .analytics)
+
+[Service]
+Type=oneshot
+User=ask-han
+Group=ask-han
+WorkingDirectory=/opt/ask-han/current
+Environment=ASK_HAN_DB=/var/lib/ask-han/ask_han.sqlite3 BACKUP_DIR=/var/backups/ask-han BACKUP_KEEP_DAYS=14
+ExecStart=/opt/ask-han/current/infra/bin/ask-han-backup.sh
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+CapabilityBoundingSet=
+# sqlite3 ".backup" on a WAL DB needs write access to the source dir for the -shm file.
+ReadWritePaths=/var/lib/ask-han /var/backups/ask-han

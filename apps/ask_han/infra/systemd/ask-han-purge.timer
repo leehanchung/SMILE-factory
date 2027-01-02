@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily ask-han retention purge
+
+[Timer]
+OnCalendar=*-*-* 03:17:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,36 @@
+[Unit]
+Description=ask-han email bridge (one pass; optional, disabled by default)
+After=network-online.target ask-han.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ask-han
+Group=ask-han
+WorkingDirectory=/opt/ask-han/current
+# Secrets live only here (root-owned 0600; systemd reads it before dropping privileges).
+EnvironmentFile=/etc/ask-han/mail.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/ask-han/current/.venv/bin/ask-han --db /var/lib/ask-han/ask_han.sqlite3 mail-once
+# A oneshot unit cannot start while still active, so timer runs never overlap (run_once has no lock).
+# Every network call has a 30 s timeout; this is the hard stop.
+TimeoutStartSec=300
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+ReadWritePaths=/var/lib/ask-han

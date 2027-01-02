@@ -1,0 +1,52 @@
+# Site-only Caddy snippet for ask-han (Caddy 2.7+).
+# Safe for an existing multi-site Droplet: contains NO global `{ ... }` options block.
+#
+# Install WITHOUT clobbering /etc/caddy/Caddyfile:
+#   1. Copy to /etc/caddy/conf.d/ask-han.caddy (or your existing Caddy import dir).
+#   2. Replace `ask.example.com` with your real host (must match ASK_HAN_ALLOWED_HOSTS).
+#   3. Ensure /etc/caddy/Caddyfile has `import /etc/caddy/conf.d/*.caddy` (append if missing).
+#   4. Ensure /var/log/caddy exists and is writable by the `caddy` user.
+#   5. Review your existing global `{ servers { timeouts { ... } } }` block:
+#      - Do NOT set a `write` timeout shorter than 150s (wait_for_answer streams up to 120s).
+#      - Do NOT set `trusted_proxies` unless you also update the app's proxy-IP trust model.
+#   6. Validate and reload: `caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`
+
+ask.example.com {
+	# Do NOT enable `encode`: compression buffers the streamed (SSE) responses.
+	# Do NOT trust client-supplied X-Forwarded-For: header_up below overwrites it with {remote_host}.
+
+	log {
+		output file /var/log/caddy/ask-han.access.log {
+			roll_size 50MiB
+			roll_keep 7
+			roll_keep_for 168h
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	@mcp path /mcp
+	handle @mcp {
+		# Largest legit call is a 2000-char question plus context; 32 KB is generous.
+		request_body {
+			max_size 32KB
+		}
+		reverse_proxy 127.0.0.1:8000 {
+			flush_interval -1                         # stream, never buffer
+			header_up X-Forwarded-For {remote_host}   # overwrite: the app trusts the LAST entry
+			header_up -Forwarded
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 150s          # > 120 s max wait
+			}
+		}
+	}
+
+	handle {
+		respond "not found" 404
+	}
+}

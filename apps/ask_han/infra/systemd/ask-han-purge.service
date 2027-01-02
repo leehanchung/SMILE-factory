@@ -1,0 +1,25 @@
+[Unit]
+Description=ask-han retention purge
+
+[Service]
+Type=oneshot
+User=ask-han
+Group=ask-han
+WorkingDirectory=/opt/ask-han/current
+Environment=PYTHONDONTWRITEBYTECODE=1
+# Current code: deletes answered questions older than N days AND analytics events older than
+# math.ceil(days). Add --include-pending after `purge` to also drop unanswered questions.
+# --db goes BEFORE the subcommand.
+ExecStart=/opt/ask-han/current/.venv/bin/ask-han --db /var/lib/ask-han/ask_han.sqlite3 purge --days 30
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+ReadWritePaths=/var/lib/ask-han

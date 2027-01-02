@@ -1,0 +1,22 @@
+# Reference /etc/caddy/Caddyfile (Caddy 2.7+) for a FRESH host with NO existing Caddyfile.
+#
+# WARNING: On an existing Droplet that already hosts other sites, DO NOT overwrite
+# /etc/caddy/Caddyfile with this file! Instead:
+#   1. Install the site-only snippet `infra/caddy/ask-han.caddy` into `/etc/caddy/conf.d/ask-han.caddy`
+#   2. Append `import /etc/caddy/conf.d/*.caddy` to your existing `/etc/caddy/Caddyfile`
+#      (if it does not already import that directory).
+#   3. Review the global timeout recommendations below against your existing global block.
+{
+	email you@example.com   # ACME contact; replace on a fresh host
+	servers {
+		timeouts {
+			read_header 10s
+			read_body   30s   # slowloris cap; request bodies are tiny
+			idle        2m
+			# no `write` timeout: wait_for_answer streams for up to 120 s
+		}
+		max_header_size 16KB
+	}
+}
+
+import /etc/caddy/conf.d/*.caddy

@@ -1,0 +1,2 @@
+# /etc/sysusers.d/ask-han.conf, then: systemd-sysusers
+u ask-han - "ask-han service" /var/lib/ask-han /usr/sbin/nologin
