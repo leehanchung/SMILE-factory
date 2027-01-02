@@ -13,6 +13,16 @@ skip() { echo "SKIP $1 (tool not installed)"; }
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
+# Octal file mode on GNU or BSD stat. Probe GNU syntax first (BSD rejects -c); never fall back
+# from `stat -f` because GNU stat -f prints filesystem status to stdout before failing on %Lp.
+file_mode() {
+	if stat -c %a / >/dev/null 2>&1; then
+		stat -c %a "$1"
+	else
+		stat -f %Lp "$1"
+	fi
+}
+
 # 1. Bash syntax + shellcheck across all scripts
 scripts=("$d"/bin/*.sh "$d"/preflight.sh "$d"/smoke-outside.sh "$d"/validate.sh)
 for f in "${scripts[@]}"; do
@@ -380,7 +390,7 @@ if command -v uv >/dev/null && command -v rsync >/dev/null; then
 		bad "prune safety check"
 	fi
 	# Check permissions on release dir: readable/executable by group/other, non-writable by group/other
-	rel_mode="$(stat -f %Lp "$rel_root/releases/rel-001" 2>/dev/null || stat -c %a "$rel_root/releases/rel-001")"
+	rel_mode="$(file_mode "$rel_root/releases/rel-001")"
 	if [ "$rel_mode" = "755" ]; then
 		ok "release dir permissions are 755 (read-only to ask-han)"
 	else
@@ -466,8 +476,47 @@ EOF
 	else
 		bad "rollback fell back to newest directory when previous was missing"
 	fi
+
+	# Relative --root must be normalized: `current` may not dangle (ln -s resolves against its parent dir)
+	srcdir="$PWD"
+	mkdir -p "$tmp/relwd"
+	if (cd "$tmp/relwd" && "$srcdir/$d/bin/ask-han-release.sh" --root relative-install --python "$rel_py" --offline --skip-systemd deploy "$srcdir" rel-001 >/dev/null 2>&1) \
+		&& [ -x "$tmp/relwd/relative-install/current/.venv/bin/ask-han" ]; then
+		ok "relative --root deploy creates a resolvable current symlink"
+	else
+		bad "relative --root deploy leaves current dangling"
+	fi
+
+	# Upgrade must keep an operator-added --include-pending on the installed purge unit
+	pend_root="$tmp/opt/ask-han-pending"
+	rm -f "$tmp/rel-systemd/units/"*
+	sed '/^ExecStart=.* purge /s/$/ --include-pending/' "$d/systemd/ask-han-purge.service" >"$tmp/rel-systemd/units/ask-han-purge.service"
+	if env "${REL_ENV[@]}" ASK_HAN_TEST_ROOT="$pend_root" "$d/bin/ask-han-release.sh" --root "$pend_root" --python "$rel_py" --offline deploy . rel-001 >/dev/null 2>&1 \
+		&& [ "$(grep -c -- '^ExecStart=.*--include-pending' "$tmp/rel-systemd/units/ask-han-purge.service")" = 1 ] \
+		&& grep -q '^ExecStart=.* purge --days 30 --include-pending$' "$tmp/rel-systemd/units/ask-han-purge.service"; then
+		ok "upgrade preserves --include-pending on installed purge unit"
+	else
+		bad "upgrade dropped --include-pending from installed purge unit"
+	fi
 else
 	skip "uv/rsync release test"
+fi
+
+# 5b. mode helper must survive GNU stat, where `stat -f` prints filesystem info before failing
+mkdir -p "$tmp/gnu-stat"
+cat >"$tmp/gnu-stat/stat" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+	-c) echo 600 ;;
+	-f) echo "  File: \"$3\"  ID: 0 Namelen: 255 Type: ext2/ext3"; exit 1 ;;
+	*) exit 1 ;;
+esac
+EOF
+chmod +x "$tmp/gnu-stat/stat"
+if [ "$(PATH="$tmp/gnu-stat:$PATH" bash -c "$(declare -f file_mode); file_mode /x")" = 600 ]; then
+	ok "file_mode reads a clean mode under GNU stat"
+else
+	bad "file_mode under GNU stat returned extra output"
 fi
 
 # 6. Backup script against a real Store-created DB (+ .analytics), WAL, restore + integrity + permissions
@@ -488,7 +537,7 @@ PY
 	for lbl in questions analytics; do
 		f="$(find "$tmp/bk" -maxdepth 1 -name "$lbl-*.sqlite3.gz" 2>/dev/null | head -1)"
 		if [ -n "$f" ] && gunzip -c "$f" >"$tmp/r.db" && [ "$(sqlite3 "$tmp/r.db" 'pragma integrity_check')" = ok ]; then
-			fmode="$(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f")"
+			fmode="$(file_mode "$f")"
 			if [ "$fmode" = "600" ]; then
 				ok "restore $lbl backup (integrity ok, mode 600)"
 			else
@@ -498,7 +547,7 @@ PY
 			bad "restore $lbl backup"
 		fi
 	done
-	mode="$(stat -f %Lp "$tmp/bk" 2>/dev/null || stat -c %a "$tmp/bk")"
+	mode="$(file_mode "$tmp/bk")"
 	if [ "$mode" = 700 ] && [ "$(find "$tmp/bk" -type f | wc -l)" -ge 2 ]; then
 		ok "backup dir mode 700 and files present"
 	else

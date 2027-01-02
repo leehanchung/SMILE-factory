@@ -66,6 +66,13 @@ CMD="${1:-}"
 [ -n "$CMD" ] || usage 1
 shift
 
+# Symlink targets resolve relative to the link's parent, so the root must be absolute.
+case "$ROOT" in
+	/*) ;;
+	*) ROOT="$PWD/$ROOT" ;;
+esac
+while [ "${#ROOT}" -gt 1 ] && [ "${ROOT%/}" != "$ROOT" ]; do ROOT="${ROOT%/}"; done
+
 case "$APP_PORT" in
 	"" | *[!0-9]*) die "invalid port: $APP_PORT" ;;
 esac
@@ -132,18 +139,33 @@ verify_release_bin() {
 
 # $1 = release dir; only updates already-installed core units, never enables mail
 sync_installed_units() {
-	local rel_dir="$1" changed=0 unit src dst
+	local rel_dir="$1" changed=0 unit src dst staged
 	if [ "$SKIP_SYSTEMD" -eq 1 ] || ! command -v systemctl >/dev/null 2>&1 || [ ! -d "$SYSTEMD_RUN_DIR" ]; then
 		return 0
 	fi
 	for unit in ask-han.service ask-han-backup.service ask-han-backup.timer ask-han-purge.service ask-han-purge.timer; do
 		src="$rel_dir/infra/systemd/$unit"
 		dst="$SYSTEMD_UNIT_DIR/$unit"
-		if [ -f "$src" ] && [ -f "$dst" ] && ! cmp -s "$src" "$dst"; then
+		[ -f "$src" ] && [ -f "$dst" ] || continue
+		staged="$(mktemp)"
+		cp "$src" "$staged"
+		# Keep the operator's --include-pending purge setting (RUNBOOK retention section).
+		if [ "$unit" = ask-han-purge.service ] \
+			&& grep -Eq '^ExecStart=.* purge( .*)? --include-pending( |$)' "$dst" \
+			&& ! grep -Eq '^ExecStart=.* --include-pending( |$)' "$staged"; then
+			sed -i.bak '/^ExecStart=.* purge /s/$/ --include-pending/' "$staged"
+			rm -f "$staged.bak"
+		fi
+		if ! cmp -s "$staged" "$dst"; then
 			log "updating installed systemd unit $dst"
-			install -m 0644 -o root -g root "$src" "$dst"
+			if [ "$(id -u)" -eq 0 ]; then
+				install -m 0644 -o root -g root "$staged" "$dst"
+			else
+				install -m 0644 "$staged" "$dst"
+			fi
 			changed=1
 		fi
+		rm -f "$staged"
 	done
 	if [ "$changed" -eq 1 ]; then
 		systemctl daemon-reload
