@@ -1,0 +1,3 @@
+# ~askowner/.ssh/authorized_keys  (dir 0700, file 0600, owned by askowner:askowner). One line; replace the key.
+# command= is forced: whatever command the client asks for is ignored. restrict = no pty, no forwarding.
+restrict,command="/usr/bin/sudo -n -u ask-han /opt/ask-han/current/.venv/bin/ask-han --db /var/lib/ask-han/ask_han.sqlite3 owner" ssh-ed25519 AAAAREPLACE_WITH_REAL_PUBLIC_KEY owner-laptop
