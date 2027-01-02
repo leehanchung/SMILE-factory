@@ -207,7 +207,7 @@ WITH ordered AS (
   FROM events
   WHERE run_id IS NOT NULL AND outcome != 'cancelled' AND ts >= strftime('%s', 'now', '-30 days')
 ), steps AS (
-  SELECT run_id, tool, ts, id FROM ordered WHERE NOT (is_poll = 1 AND prev_tool = tool)
+  SELECT run_id, tool, ts, id FROM ordered WHERE NOT (is_poll = 1 AND prev_tool IS tool)
 ), grams AS (
   SELECT tool AS t1,
          lead(tool, 1) OVER w AS t2,

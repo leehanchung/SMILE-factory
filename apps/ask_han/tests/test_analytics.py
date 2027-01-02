@@ -272,6 +272,23 @@ def _sql_blocks():
     return [b for b in blocks if b.startswith("-- metric:")]
 
 
+async def test_tool_sequences_keep_leading_poll_step(tmp_path):
+    """A run whose first windowed event is a poll (prev_tool NULL) must keep that step."""
+    analytics, server = build(tmp_path)
+    rid = "run_abcdef123456"
+    async with Client(server) as c:
+        for _ in range(2):
+            await c.call_tool("wait_for_answer", {"receipt": RECEIPT, "run_id": rid})
+        await c.call_tool("feedback", {"description": "ok", "run_id": rid})
+    analytics.flush()
+    sql = next(b for b in _sql_blocks() if b.startswith("-- metric: tool_sequences"))
+    conn = sqlite3.connect(analytics.path)
+    seqs = dict(conn.execute(sql).fetchall())
+    assert seqs == {"wait_for_answer > feedback": 1}
+    conn.close()
+    analytics.close()
+
+
 async def test_documented_sql_runs_and_separates_retries_from_polls(tmp_path):
     analytics, server = build(tmp_path)
     rid = "run_abcdef123456"
